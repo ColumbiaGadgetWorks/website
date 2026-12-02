@@ -32,9 +32,6 @@
   "vars": {
     // CALENDAR_ICS_URL is NOT here: it is a secret set in the dashboard (see
     // src/calendar.js). A var of the same name would clash with it on deploy.
-    // The old fundbot sheet's campaigns endpoint. /api/fund/campaigns uses it only
-    // while FUND_DB is not bound; delete it once the D1 database is live.
-    "FUNDBOT_API_URL": "https://fundbot.adman.casa/api/campaigns",
     // Default donate link for new /fund campaigns and the /fund list button.
     "DONATE_URL": "https://givebutter.com/v7RxV6",
     // "false" hides donor names on /kiosk/ (Discord still shows them).
