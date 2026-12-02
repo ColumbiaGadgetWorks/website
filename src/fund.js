@@ -1,11 +1,8 @@
 // Shop fund data: campaigns and donations in the `fundraiser` D1 database
-// (binding FUND_DB, schema in db/fund-schema.sql). Written only by the Discord
-// /fund commands (src/fund-discord.js); read here for the /kiosk/ page at
+// (binding FUND_DB, schema in db/fund-schema.sql). Written by the Givebutter
+// sync (src/fund-givebutter.js) and the Discord /fund commands
+// (src/fund-discord.js); read here for the /kiosk/ page at
 // GET /api/fund/campaigns.
-//
-// Until FUND_DB is bound, the endpoint passes through the old fundbot bot's
-// /api/campaigns (FUNDBOT_API_URL) instead, so the kiosk keeps working during
-// the move. Neither source URL ever comes from the request.
 
 import { currentAnnouncement } from './fund-givebutter.js';
 
@@ -71,7 +68,7 @@ export async function handleFund(request, env, ctx) {
 
   let data;
   try {
-    data = env.FUND_DB ? await fromD1(env) : await fromFundbot(env);
+    data = env.FUND_DB ? await fromD1(env) : null;
   } catch (err) {
     console.error('fund campaigns:', err);
     return json({ ok: false, error: 'unavailable' }, 502, 'no-store');
@@ -124,16 +121,6 @@ async function fromD1(env) {
     year_count: yr.count,
     campaigns,
   };
-}
-
-async function fromFundbot(env) {
-  const upstream = env.FUNDBOT_API_URL;
-  if (!upstream) return null;
-  const res = await fetch(upstream, { headers: { accept: 'application/json' } });
-  if (!res.ok) throw new Error(`upstream ${res.status}`);
-  const data = await res.json();
-  if (!data || !Array.isArray(data.campaigns)) throw new Error('upstream unreadable');
-  return data;
 }
 
 function json(obj, status, cacheControl) {

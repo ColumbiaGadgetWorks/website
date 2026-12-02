@@ -85,7 +85,6 @@ export default {
           DISCORD_WEBHOOK_URL: Boolean(env.DISCORD_WEBHOOK_URL),
           TURNSTILE_SECRET: Boolean(env.TURNSTILE_SECRET),
           CALENDAR_ICS_URL: Boolean(env.CALENDAR_ICS_URL),
-          FUNDBOT_API_URL: Boolean(env.FUNDBOT_API_URL),
           FUND_DB: Boolean(env.FUND_DB),
           DISCORD_PUBLIC_KEY: Boolean(env.DISCORD_PUBLIC_KEY),
           DISCORD_PUBLIC_KEY_VALID: Boolean(discordPublicKey(env)),

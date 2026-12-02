@@ -76,8 +76,8 @@ dashboard (Storage & Databases > D1 > fundraiser > Console) or run
 `npx wrangler d1 execute fundraiser --remote --file=<file>.sql` from any folder. The schema is `db/fund-schema.sql`. Discord ids
 are stored as text, because they are too large for JavaScript numbers.
 
-The `/fund` slash commands (`create`, `link`, `add`, `show`, `list`, `board`,
-`undo`) are answered by `src/fund-discord.js` at `/api/discord/interactions`.
+The `/fund` slash commands (`list`, `show`, `board`, `goal`, `sync`) are
+answered by `src/fund-discord.js` at `/api/discord/interactions`.
 No bot process runs anywhere: Discord sends each command to that address, signed
 with the app's key, and the Worker answers it from D1. `/kiosk/` reads the same
 database through `/api/fund/campaigns`.
