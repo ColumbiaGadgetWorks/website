@@ -17,7 +17,7 @@ import { handleTab, isTabHost } from './tab.js';
 export default {
   async fetch(request, env, ctx) {
     const { pathname, hostname } = new URL(request.url);
-    // The member tab has its own hostname (tab.comogadget.casa) and only its own pages.
+    // The member tab has its own hostname (tab.columbiagadgetworks.org) and only its own pages.
     if (isTabHost(hostname, env)) return handleTab(request, env);
     if (pathname === '/api/contact') {
       if (request.method !== 'POST') return new Response('POST only', { status: 405 });

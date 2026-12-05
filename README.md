@@ -335,7 +335,7 @@ directly, so this can be merged before Dolibarr is ready. `/api/health` shows `D
 once they are present. The Turnstile widget on step 1 uses the
 action `join` with the same site key and secret as the contact form.
 
-## Member tab (tab.comogadget.casa)
+## Member tab (tab.columbiagadgetworks.org)
 
 Members buy sodas, water and materials with prepaid credit by tapping an NFC tag (or scanning its
 QR code) with their phone. The pages are `src/tab.js`, served by this Worker on its own hostname:
@@ -347,11 +347,11 @@ the link to write on each tag. Tests: `node src/tab.test.mjs`.
 
 Setup, once:
 
-- Workers & Pages, website, Settings, Domains & Routes, Add, Custom domain: `tab.comogadget.casa`.
-  The zone has to be in the same Cloudflare account as the Worker. Any hostname starting `tab.`
-  gets the tab; the website's own hostname never does.
-- Turnstile, the site's widget, Hostname management: add `tab.comogadget.casa`. Its public site
-  key is `TURNSTILE_SITE_KEY` in `wrangler.jsonc` (the same key as `turnstileSiteKey` in
+- Workers & Pages, website, Settings, Domains & Routes, Add, Custom domain: `tab.columbiagadgetworks.org`.
+  Any hostname starting `tab.` gets the tab; the website's own hostname never does.
+- Turnstile: the site's widget already lists `columbiagadgetworks.org`, which covers its
+  subdomains. If the email form ever says the check failed, add `tab.columbiagadgetworks.org` under
+  the widget's Hostname management. Its public site key is `TURNSTILE_SITE_KEY` in `wrangler.jsonc` (the same key as `turnstileSiteKey` in
   `hugo.toml`); the secret is the existing `TURNSTILE_SECRET`.
 - `DOLIBARR_URL` and `DOLIBARR_API_KEY` are the join page's.
 

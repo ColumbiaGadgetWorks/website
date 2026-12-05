@@ -1,4 +1,4 @@
-// The member tab, on its own host (tab.comogadget.casa), mounted by src/index.js.
+// The member tab, on its own host (tab.columbiagadgetworks.org), mounted by src/index.js.
 // Members tap an NFC tag (or scan its QR code) and their phone's browser opens one
 // of these pages. Nothing is installed on the phone.
 //

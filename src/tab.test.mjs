@@ -41,7 +41,7 @@ function fakeDolibarr(answers) {
   return calls;
 }
 
-const HOST = 'https://tab.comogadget.casa';
+const HOST = 'https://tab.columbiagadgetworks.org';
 const get = (path, cookie = true) => new Request(HOST + path, { headers: cookie ? { cookie: `other=1; cgw_tab=${TOKEN}` } : {} });
 const post = (path, fields, { cookie = true, origin = HOST } = {}) => new Request(HOST + path, {
   method: 'POST',
@@ -51,7 +51,7 @@ const post = (path, fields, { cookie = true, origin = HOST } = {}) => new Reques
 const read = async (res) => ({ status: res.status, html: await res.text(), headers: res.headers });
 
 // ---- hosts and helpers
-check('tab.* is the tab host', isTabHost('tab.comogadget.casa', {}));
+check('tab.* is the tab host', isTabHost('tab.columbiagadgetworks.org', {}));
 check('the website is not', !isTabHost('columbiagadgetworks.org', {}));
 check('TAB_HOST for wrangler dev', isTabHost('localhost', { TAB_HOST: 'localhost' }));
 check('device label iPhone Safari', deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1') === 'iPhone Safari');

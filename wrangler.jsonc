@@ -15,7 +15,7 @@
     // this, a visit typed into the address bar counts as a page navigation and
     // gets the site's 404 page before the Worker runs (fetch() calls were fine).
     // /training/link* too: the buttons in training emails are shown through the Worker.
-    // The member tab's pages (src/tab.js) answer on tab.comogadget.casa only; on this
+    // The member tab's pages (src/tab.js) answer on tab.columbiagadgetworks.org only; on this
     // site's own hostname these paths go straight back to the assets.
     "run_worker_first": ["/api/*", "/training/link*", "/voting/link*", "/classes/link*", "/p/*", "/balance*", "/add*", "/setup*", "/undo", "/forget"]
   },
