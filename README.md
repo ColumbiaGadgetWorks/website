@@ -335,6 +335,30 @@ directly, so this can be merged before Dolibarr is ready. `/api/health` shows `D
 once they are present. The Turnstile widget on step 1 uses the
 action `join` with the same site key and secret as the contact form.
 
+## Member tab (tab.columbiagadgetworks.org)
+
+Members buy sodas, water and materials with prepaid credit by tapping an NFC tag (or scanning its
+QR code) with their phone. The pages are `src/tab.js`, served by this Worker on its own hostname:
+`/p/<product>` (the product, its price, the balance and a Buy button), `/balance`, `/add` (the
+Givebutter top-up page) and `/setup` (email, then an emailed code; the browser is then remembered
+with an HttpOnly cookie). The Worker stores nothing: balances, products, codes and the remembered
+browsers are in the Dolibarr onboarding module (Members, Onboarding, Member tabs), which also lists
+the link to write on each tag. Tests: `node src/tab.test.mjs`.
+
+Setup, once:
+
+- Workers & Pages, website, Settings, Domains & Routes, Add, Custom domain: `tab.columbiagadgetworks.org`.
+  Any hostname starting `tab.` gets the tab; the website's own hostname never does.
+- Turnstile: the site's widget already lists `columbiagadgetworks.org`, which covers its
+  subdomains. If the email form ever says the check failed, add `tab.columbiagadgetworks.org` under
+  the widget's Hostname management. Its public site key is `TURNSTILE_SITE_KEY` in `wrangler.jsonc` (the same key as `turnstileSiteKey` in
+  `hugo.toml`); the secret is the existing `TURNSTILE_SECRET`.
+- `DOLIBARR_URL` and `DOLIBARR_API_KEY` are the join page's.
+
+On the website's own hostname the tab's paths (`/p/*`, `/balance`, `/add`, `/setup`, listed in
+`run_worker_first`) are passed straight to the static site. For `wrangler dev`, add
+`--var TAB_HOST:localhost` to get the tab on localhost.
+
 ## After launch checklist
 
 - Google Search Console: verify the domain, submit `/sitemap.xml`.
