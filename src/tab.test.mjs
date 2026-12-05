@@ -3,7 +3,7 @@
 // No dependencies and no test runner. Dolibarr is a fake fetch, so this checks what
 // the Worker sends, shows and refuses, not Dolibarr's own rules (the module's
 // sandbox test e2e-tab.mjs covers those).
-import { handleTab, isTabHost, deviceLabel, money } from './tab.js';
+import { handleTab, isTabHost, deviceLabel, money, topupLink } from './tab.js';
 import worker from './index.js';
 
 let pass = 0, fail = 0;
@@ -205,8 +205,11 @@ check('money', money(-2.5) === '-$2.50' && money(3) === '$3.00');
 {
   fakeDolibarr({ tabstate: { json: state() } });
   const r = await read(await handleTab(get('/add'), env()));
-  check('add funds: Givebutter link and the email to use', r.html.includes('href="https://givebutter.com/tabtop"') && r.html.includes('alice@example.test'));
+  check('add funds: Givebutter link with the email filled in', r.html.includes('href="https://givebutter.com/tabtop?email=alice%40example.test"') && r.html.includes('<strong>alice@example.test</strong>'));
 }
+check('top-up link keeps its own query', topupLink('https://givebutter.com/x?amount=10', 'a+b@example.test') === 'https://givebutter.com/x?amount=10&email=a%2Bb%40example.test');
+check('top-up link keeps an email it already has', topupLink('https://givebutter.com/x?email=staff@example.test', 'a@example.test') === 'https://givebutter.com/x?email=staff@example.test');
+check('top-up link without an email is unchanged', topupLink('https://givebutter.com/x', '') === 'https://givebutter.com/x');
 {
   fakeDolibarr({ tabstate: { json: state({ topup_url: 'javascript:alert(1)' }) } });
   const r = await read(await handleTab(get('/add'), env()));

@@ -86,6 +86,18 @@ function safeNext(next) {
   return '/balance';
 }
 
+// The Givebutter top-up page with the member's email filled in (Givebutter reads ?email=),
+// so the payment finds the tab. A link that already names an email keeps it.
+export function topupLink(url, email) {
+  try {
+    const u = new URL(url);
+    if (email && !u.searchParams.has('email')) u.searchParams.set('email', email);
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
 async function form(request) {
   try {
     const len = Number(request.headers.get('content-length') || 0);
@@ -337,8 +349,8 @@ ${nav('')}`);
 
   if (path === '/add') {
     const go = /^https?:\/\//i.test(s.topup_url || '')
-      ?`<a class="btn" href="${esc(s.topup_url)}" rel="noopener">Add funds on Givebutter</a>
-<p class="muted">Pay with <strong>${esc(s.email)}</strong>, the email on your membership, or the money won't find your tab. It shows up here within a minute or two (at most an hour), and you get an email.</p>`
+      ?`<a class="btn" href="${esc(topupLink(s.topup_url, s.email))}" rel="noopener">Add funds on Givebutter</a>
+<p class="muted">Your membership email, <strong>${esc(s.email)}</strong>, is filled in on Givebutter. Keep it, or the money won't find your tab. It shows up here within a minute or two (at most an hour), and you get an email.</p>`
       : '<div class="card warn">Adding funds online isn\'t set up yet. Ask a board member.</div>';
     return page('Add funds', `${notice}
 <h1>Add funds</h1>
