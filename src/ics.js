@@ -35,6 +35,18 @@ function parseLine(line) {
   return { name, params, value };
 }
 
+// The properties parseICS() reads; every other line is skipped unparsed.
+const USED = new Set(['UID', 'SUMMARY', 'DESCRIPTION', 'LOCATION', 'URL', 'STATUS', 'DTSTART', 'DTEND', 'RRULE', 'RECURRENCE-ID', 'EXDATE']);
+
+// The name of a content line, upper-cased: what comes before its first ; or :.
+function propertyName(line) {
+  let end = line.length;
+  const semi = line.indexOf(';'), colon = line.indexOf(':');
+  if (semi !== -1) end = semi;
+  if (colon !== -1 && colon < end) end = colon;
+  return line.slice(0, end).toUpperCase();
+}
+
 // A colon inside a quoted parameter value does not end the property name.
 function splitOutsideQuotes(line) {
   let quoted = false;
@@ -56,17 +68,28 @@ function unescapeText(v) {
 
 // ------------------------------------------------------------- time handling
 
+// CPU budget: the Worker runs on the free plan, which stops an invocation after
+// 10 ms of CPU. Building an Intl.DateTimeFormat costs far more than using one,
+// and a Google feed carries every past event, so make one per zone and reuse it.
+// (A new formatter per call meant ~8000 of them and ~400 ms per parse.)
+const formatters = new Map();
+function formatter(tz) {
+  let dtf = formatters.get(tz);
+  if (!dtf) {
+    dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, hour12: false,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    formatters.set(tz, dtf);
+  }
+  return dtf;
+}
+
 // Offset, in milliseconds, of a named zone at a given instant.
 function zoneOffset(instant, tz) {
-  const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz, hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  });
-  const p = {};
-  for (const part of dtf.formatToParts(instant)) p[part.type] = part.value;
-  const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +(p.hour % 24), +p.minute, +p.second);
-  return asUTC - instant.getTime();
+  const w = wallParts(instant, tz);
+  return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi, w.s) - instant.getTime();
 }
 
 // Wall-clock time in a named zone to a real instant. Two passes settle the
@@ -80,31 +103,43 @@ function zonedToInstant(y, mo, d, h, mi, s, tz) {
 
 // DTSTART comes in three flavours: a date (all day), a UTC instant ending in Z,
 // or a local time that is meaningless without its TZID.
+//
+// `rough` is the wall time read as UTC, which no zone puts more than a day from
+// the real instant. `date` (the real instant) is only worked out when something
+// reads it: a Google feed holds every past event, and converting each of their
+// local times is most of the CPU a parse would otherwise use.
 function parseDateValue(value, params, defaultTz) {
   const v = value.trim();
   const dateOnly = /^(\d{4})(\d{2})(\d{2})$/.exec(v);
   if (dateOnly || params.VALUE === 'DATE') {
     const m = dateOnly || /^(\d{4})(\d{2})(\d{2})/.exec(v);
-    return { date: new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])), allDay: true, tz: 'UTC' };
+    const date = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return { date, rough: date.getTime(), allDay: true, tz: 'UTC' };
   }
   const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/.exec(v);
   if (!m) return null;
   const [, Y, Mo, D, H, Mi, S, z] = m;
-  if (z) return { date: new Date(Date.UTC(+Y, +Mo - 1, +D, +H, +Mi, +S)), allDay: false, tz: 'UTC' };
+  const rough = Date.UTC(+Y, +Mo - 1, +D, +H, +Mi, +S);
+  if (z) return { date: new Date(rough), rough, allDay: false, tz: 'UTC' };
   const tz = params.TZID || defaultTz;
-  return { date: zonedToInstant(+Y, +Mo, +D, +H, +Mi, +S, tz), allDay: false, tz };
+  let date;
+  return {
+    get date() { return (date ??= zonedToInstant(+Y, +Mo, +D, +H, +Mi, +S, tz)); },
+    rough, allDay: false, tz,
+  };
+}
+
+// True when a parsed date certainly lies outside [from, to], decided without
+// converting its local time to a real instant.
+function surelyOutside(value, from, to) {
+  return value.rough + 2 * 864e5 < from.getTime() || value.rough - 2 * 864e5 > to.getTime();
 }
 
 // Calendar arithmetic has to happen in the event's own zone, or a weekly event
 // shifts by an hour when the clocks change.
 function wallParts(instant, tz) {
-  const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz, hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  });
   const p = {};
-  for (const part of dtf.formatToParts(instant)) p[part.type] = part.value;
+  for (const part of formatter(tz).formatToParts(instant)) p[part.type] = part.value;
   return { y: +p.year, mo: +p.month, d: +p.day, h: +(p.hour % 24), mi: +p.minute, s: +p.second };
 }
 
@@ -166,6 +201,14 @@ function expandRRule(rule, start, windowStart, windowEnd, exdates) {
   const emit = (y, mo, d) => {
     if (mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo)) return true;
     if (rule.byMonth && rule.byMonth.indexOf(mo) === -1) return true;
+    // A series started years ago walks every past occurrence to reach the window.
+    // No zone is more than a day off UTC, so one that ends a day before the
+    // window needs no exact instant, unless COUNT makes every occurrence count.
+    if (!rule.count) {
+      const rough = Date.UTC(y, mo - 1, d, first.h, first.mi, first.s);
+      if (until && rough - 2 * 864e5 > until.getTime()) return false;
+      if (rough + 2 * 864e5 < windowStart.getTime()) return true;
+    }
     const instant = start.allDay
       ? new Date(Date.UTC(y, mo - 1, d))
       : zonedToInstant(y, mo, d, first.h, first.mi, first.s, tz);
@@ -178,9 +221,20 @@ function expandRRule(rule, start, windowStart, windowEnd, exdates) {
     return true;
   };
 
+  // Without COUNT, whole periods before the window can be skipped outright: the
+  // walk then stays short however old the series is, and MAX_OCCURRENCES never
+  // cuts off a long-running daily or weekly series before it reaches the window.
+  const periodsToSkip = (from, periodMs) =>
+    rule.count ? 0 : Math.max(0, Math.floor((windowStart.getTime() - 2 * 864e5 - from) / periodMs));
+
   let guard = 0;
   if (rule.freq === 'DAILY') {
     let { y, mo, d } = first;
+    const skip = periodsToSkip(Date.UTC(y, mo - 1, d), rule.interval * 864e5);
+    if (skip) {
+      const next = new Date(Date.UTC(y, mo - 1, d + skip * rule.interval));
+      y = next.getUTCFullYear(); mo = next.getUTCMonth() + 1; d = next.getUTCDate();
+    }
     while (guard++ < MAX_OCCURRENCES) {
       if (!emit(y, mo, d)) break;
       const next = new Date(Date.UTC(y, mo - 1, d + rule.interval));
@@ -192,9 +246,12 @@ function expandRRule(rule, start, windowStart, windowEnd, exdates) {
     // Start from the Sunday of the first week, then step whole weeks.
     const firstDow = dayOfWeek(first.y, first.mo, first.d);
     let weekStart = new Date(Date.UTC(first.y, first.mo - 1, first.d - firstDow));
+    const weekMs = rule.interval * 7 * 864e5;
+    weekStart = new Date(weekStart.getTime() + periodsToSkip(weekStart.getTime() + 7 * 864e5, weekMs) * weekMs);
+    const sortedDays = days.slice().sort((a, b) => a - b);
     while (guard++ < MAX_OCCURRENCES) {
       let keepGoing = true;
-      for (const dow of days.slice().sort((a, b) => a - b)) {
+      for (const dow of sortedDays) {
         const day = new Date(weekStart.getTime() + dow * 864e5);
         if (!emit(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate())) { keepGoing = false; break; }
       }
@@ -252,7 +309,11 @@ function expandRRule(rule, start, windowStart, windowEnd, exdates) {
 
 // ------------------------------------------------------------------ public API
 
-export function parseICS(text, defaultTz = 'UTC') {
+// `after` (optional): one-off events that start more than two days before it are
+// dropped before parsing. A Google feed carries every event the calendar ever
+// had, so without this the CPU a parse costs keeps growing year after year.
+export function parseICS(text, defaultTz = 'UTC', { after } = {}) {
+  if (after) text = dropPastOneOffs(text, after.getTime() - 2 * 864e5);
   const lines = unfold(text).split('\n');
   const events = [];
   let cur = null;
@@ -271,6 +332,9 @@ export function parseICS(text, defaultTz = 'UTC') {
     if (line.startsWith('BEGIN:')) { nested++; continue; }
     if (line.startsWith('END:')) { if (nested > 0) nested--; continue; }
     if (nested > 0) continue;
+    // Most lines (DTSTAMP, CREATED, ATTENDEE, X-...) are never used: skip them
+    // on their name alone rather than parsing each one.
+    if (!USED.has(propertyName(line))) continue;
     const p = parseLine(line);
     if (!p) continue;
     switch (p.name) {
@@ -287,7 +351,7 @@ export function parseICS(text, defaultTz = 'UTC') {
       case 'EXDATE':
         for (const v of p.value.split(',')) {
           const d = parseDateValue(v, p.params, defaultTz);
-          if (d) cur.exdates.push(d.date.getTime());
+          if (d) cur.exdates.push(d); // converted in expand(), only for series that reach the window
         }
         break;
       default: break;
@@ -296,27 +360,58 @@ export function parseICS(text, defaultTz = 'UTC') {
   return events.filter(e => e.start);
 }
 
+// Removes, by plain string search, each VEVENT that has no RRULE and whose
+// DTSTART date is before cutoffMs. Anything it cannot read for certain is kept.
+// An override (RECURRENCE-ID) of a past instance goes too: expand() would only
+// look it up for an instance inside the window.
+function dropPastOneOffs(text, cutoffMs) {
+  const kept = [];
+  let pos = 0;
+  for (;;) {
+    const begin = text.indexOf('BEGIN:VEVENT', pos);
+    if (begin === -1) break;
+    const end = text.indexOf('END:VEVENT', begin);
+    if (end === -1) break;
+    const stop = end + 'END:VEVENT'.length;
+    kept.push(text.slice(pos, begin));
+    const block = text.slice(begin, stop);
+    // The value follows the line's last colon (a quoted TZID may hold one). A
+    // folded DTSTART line does not match, and its event is kept.
+    const m = /\nDTSTART[;:][^\n]*:(\d{4})(\d{2})(\d{2})(?:T|\r|\n)/i.exec(block);
+    const past = m && Date.UTC(+m[1], +m[2] - 1, +m[3]) < cutoffMs && !/\n[ \t]*RRULE[;:]/i.test(block);
+    if (!past) kept.push(block);
+    pos = stop;
+  }
+  kept.push(text.slice(pos));
+  return kept.join('');
+}
+
 // Flattens recurring events into individual dated occurrences inside a window.
 export function expand(events, windowStart, windowEnd, defaultTz = 'UTC') {
   // Overrides and cancellations are keyed by UID plus the instant they replace.
   const overrides = new Map();
   for (const e of events) {
-    if (e.recurrenceId) overrides.set(`${e.uid}|${e.recurrenceId.date.getTime()}`, e);
+    // Only an override of an instance inside the window can ever be looked up.
+    if (e.recurrenceId && !surelyOutside(e.recurrenceId, windowStart, windowEnd)) overrides.set(`${e.uid}|${e.recurrenceId.date.getTime()}`, e);
   }
 
   const out = [];
   for (const e of events) {
     if (e.recurrenceId) continue; // handled as an override below
     if (e.status === 'CANCELLED') continue;
+    // Most of a feed is one-off events long past: drop them before any zone work.
+    if (!e.rrule && surelyOutside(e.start, windowStart, windowEnd)) continue;
 
-    const durationMs = e.end
-      ? e.end.date.getTime() - e.start.date.getTime()
-      : (e.start.allDay ? 864e5 : 60 * 60 * 1000);
-    const exdates = new Set(e.exdates);
+    const exdates = new Set(e.exdates.filter(x => !surelyOutside(x, windowStart, windowEnd)).map(x => x.date.getTime()));
 
     const starts = e.rrule
       ? expandRRule(e.rrule, e.start, windowStart, windowEnd, exdates)
       : (e.start.date >= windowStart && e.start.date <= windowEnd ? [e.start.date] : []);
+    if (!starts.length) continue;
+
+    const durationMs = e.end
+      ? e.end.date.getTime() - e.start.date.getTime()
+      : (e.start.allDay ? 864e5 : 60 * 60 * 1000);
 
     for (const s of starts) {
       const override = overrides.get(`${e.uid}|${s.getTime()}`);
