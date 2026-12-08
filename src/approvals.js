@@ -16,13 +16,16 @@
 //       id), with those people in it. -> {ok, thread_id, people: [{email, user_id}]}
 //
 // card: {title, url, description, color, fields: [{name, value}], note,
-//        buttons: [{action, label, style: success|danger|primary|secondary, reason}]}
+//        buttons: [{action, label, style: success|danger|primary|secondary, reason}
+//                  or {label, url} for a link],
+//        select: {action, placeholder, min, max, options: [{value, label, description, default}]}}
 // files: [{name, mime, data (base64)}]
 //
 // A press on a button arrives at /api/discord/interactions (fund-discord.js hands
 // it to handleApprovalInteraction). Its custom_id is apv:<token>:<action>[:r]; ":r"
-// first asks why in a form. Dolibarr (api.php?action=discorddecide) checks that the
-// user who pressed is the one the question was for, and decides.
+// first asks why in a form. A pick in the list has the same custom_id and brings
+// the values picked. Dolibarr (api.php?action=discorddecide) checks that the user
+// who pressed is the one the question was for, and decides.
 //
 // Bindings: DISCORD_BOT_TOKEN, DOLIBARR_URL, DOLIBARR_API_KEY. The bot needs, in the
 // approvals channel: View Channel, Send Messages, Create Private Threads, Send
@@ -131,16 +134,46 @@ function embedOf(card) {
   return e;
 }
 
+const ACTION = /^[a-z]{1,16}$/;
+const VALUE = /^[\w.-]{1,64}$/;
+
 function buttonsOf(card, token) {
-  const buttons = (Array.isArray(card.buttons) ? card.buttons : []).slice(0, 5)
-    .filter((b) => b && /^[a-z]{1,16}$/.test(String(b.action || '')))
-    .map((b) => ({
+  const rows = [];
+  const buttons = (Array.isArray(card.buttons) ? card.buttons : []).slice(0, 5).map((b) => {
+    if (!b) return null;
+    // A link: opens a page, nothing comes back here.
+    if (/^https?:\/\//.test(String(b.url || ''))) {
+      return String(b.url).length <= 512 ? { type: 2, style: 5, label: str(b.label || 'Open', 80), url: String(b.url) } : null;
+    }
+    if (!ACTION.test(String(b.action || ''))) return null;
+    return {
       type: 2,
       style: STYLES[b.style] || 2,
       label: str(b.label || b.action, 80),
       custom_id: `apv:${token}:${b.action}${b.reason ? ':r' : ''}`,
-    }));
-  return buttons.length ? [{ type: 1, components: buttons }] : [];
+    };
+  }).filter(Boolean);
+  if (buttons.length) rows.push({ type: 1, components: buttons });
+  const s = card.select;
+  if (s && ACTION.test(String(s.action || '')) && Array.isArray(s.options)) {
+    const options = s.options.slice(0, 25)
+      .filter((o) => o && VALUE.test(String(o.value || '')))
+      .map((o) => {
+        const opt = { label: str(o.label || o.value, 100), value: String(o.value) };
+        if (o.description) opt.description = str(o.description, 100);
+        if (o.default) opt.default = true;
+        return opt;
+      });
+    if (options.length) {
+      const max = Math.min(options.length, Math.max(1, Number.isInteger(s.max) ? s.max : 1));
+      const min = Math.min(max, Math.max(0, Number.isInteger(s.min) ? s.min : 1));
+      rows.push({ type: 1, components: [{
+        type: 3, custom_id: `apv:${token}:${s.action}`, placeholder: str(s.placeholder, 150) || undefined,
+        min_values: min, max_values: max, options,
+      }] });
+    }
+  }
+  return rows;
 }
 
 function filesOf(list) {
@@ -278,6 +311,13 @@ export function isApprovalInteraction(interaction) {
 
 const respond = (obj) => Response.json(obj);
 
+// The form a button with ":r" opens first: its title and the question.
+const FORMS = {
+  reject: ['Reject', 'Why? The member is told this.', false],
+  cant: ['I can\'t make it', 'Anything for the trainees? (optional)', false],
+  other: ['Other', 'Your comment for the secretary', true],
+};
+
 export function handleApprovalInteraction(interaction, env, ctx) {
   const parts = String(interaction.data.custom_id).split(':');
   const token = parts[1] || '';
@@ -288,25 +328,29 @@ export function handleApprovalInteraction(interaction, env, ctx) {
   }
   // A button that wants a reason first opens a form; the form comes back as type 5.
   if (interaction.type === 3 && parts[3] === 'r') {
+    const [title, label, required] = FORMS[action] || ['Decide', 'Why?', false];
     return respond({
       type: 9,
       data: {
         custom_id: `apvr:${token}:${action}`,
-        title: action === 'reject' ? 'Reject' : 'Decide',
+        title,
         components: [{ type: 1, components: [{
-          type: 4, custom_id: 'reason', style: 2, label: 'Why? The member is told this.', required: false, max_length: 1000,
-          placeholder: 'Optional',
+          type: 4, custom_id: 'reason', style: 2, label, required, max_length: 1000,
+          placeholder: required ? '' : 'Optional',
         }] }],
       },
     });
   }
+  // A pick in a list: the values picked (none is a valid answer too).
+  const values = interaction.type === 3 && Array.isArray(interaction.data.values)
+    ? interaction.data.values.slice(0, 25).map(String).filter((v) => VALUE.test(v)) : [];
   let reason = '';
   if (interaction.type === 5) {
     for (const row of interaction.data.components || []) {
       for (const c of row.components || []) if (c.custom_id === 'reason') reason = String(c.value || '').slice(0, 1000);
     }
   }
-  ctx.waitUntil(decide(interaction, env, { token, action, user, reason }));
+  ctx.waitUntil(decide(interaction, env, { token, action, user, reason, values }));
   // "Working on it": the message is updated once Dolibarr answers.
   return respond({ type: 6 });
 }
@@ -319,11 +363,11 @@ async function hook(interaction, method, path, body) {
   return r.ok;
 }
 
-async function decide(interaction, env, { token, action, user, reason }) {
+async function decide(interaction, env, { token, action, user, reason, values }) {
   const say = (content) => hook(interaction, 'POST', '', { content, flags: EPHEMERAL });
   let r;
   try {
-    r = await dolibarr(env, 'discorddecide', { token, user, action, reason });
+    r = await dolibarr(env, 'discorddecide', { token, user, action, reason, values: values || [] });
   } catch (e) {
     console.error('approvals: decide failed', e);
     r = { status: 502, data: { ok: false } };

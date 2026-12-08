@@ -219,6 +219,51 @@ await settle();
 const rej = find('POST', /discorddecide/)[0];
 check('the form sends the reason along', d.type === 6 && rej.body.action === 'reject' && rej.body.reason === 'We have plenty');
 
+// ---------- lists and links (trainers, classes, filings) ----------
+
+reset();
+on('POST', /\/channels\/100000000000000001\/threads$/, () => [201, { id: '200000000000000001' }]);
+on('PUT', /\/thread-members\//, () => [204]);
+on('POST', /\/channels\/200000000000000001\/messages$/, () => [200, { id: '300000000000000001' }]);
+r = await notify(askBody({ card: {
+  title: 'Class list: Laser ornaments', description: 'Who came?',
+  buttons: [{ action: 'all', label: 'Everyone came', style: 'success' }, { label: 'Open the filing page', url: 'https://dolibarr.example.test/f?k=1' }, { label: 'Bad', url: 'javascript:alert(1)' }],
+  select: { action: 'came', placeholder: 'Who came?', min: 0, max: 9, options: [{ value: '11', label: 'Ann' }, { value: '12', label: 'Bob', default: true }, { value: 'x y', label: 'bad' }] },
+} }));
+d = await r.json();
+let rows = find('POST', /messages$/)[0].body.components;
+check('a list: buttons first, then the list', d.ok && rows.length === 2 && rows[1].components[0].type === 3);
+check('a link button opens the page and carries no token', rows[0].components[1].style === 5 && rows[0].components[1].url === 'https://dolibarr.example.test/f?k=1' && !rows[0].components[1].custom_id);
+check('a link that is not http(s) is left out', rows[0].components.length === 2);
+const sel = rows[1].components[0];
+check('the list carries the token and action, bad values left out', sel.custom_id === `apv:${TOKEN}:came` && sel.options.length === 2 && sel.options[1].default === true);
+check('the list may be left empty, and at most all can be picked', sel.min_values === 0 && sel.max_values === 2);
+
+reset();
+on('POST', /action=discorddecide/, () => [200, { ok: true, text: 'Saved: 1 of 2 came.' }]);
+on('PATCH', /@original$/, () => [200, {}]);
+on('PATCH', /\/channels\//, () => [200, {}]);
+r = await interact(press(`apv:${TOKEN}:came`, { data: { custom_id: `apv:${TOKEN}:came`, component_type: 3, values: ['11', 'bad value!'] } }));
+d = await r.json();
+await settle();
+const picked = find('POST', /discorddecide/)[0];
+check('a pick sends the values picked (bad ones dropped)', d.type === 6 && picked.body.action === 'came' && JSON.stringify(picked.body.values) === '["11"]');
+
+reset();
+r = await interact(press(`apv:${TOKEN}:cant:r`));
+d = await r.json();
+check('"I can\'t make it" asks for a word to the trainees first, optional', d.type === 9 && d.data.title === 'I can\'t make it' && /trainees/.test(d.data.components[0].components[0].label) && d.data.components[0].components[0].required === false);
+r = await interact(press(`apv:${TOKEN}:other:r`));
+d = await r.json();
+check('"Other" needs a comment for the secretary', d.type === 9 && d.data.components[0].components[0].required === true);
+
+reset();
+on('POST', /action=discorddecide/, () => [200, { ok: false, error: 'refused', text: 'Say who came once the class has started. Nothing was saved.' }]);
+on('POST', /\/webhooks\/900\/itoken$/, () => [200, {}]);
+r = await interact(press(`apv:${TOKEN}:all`));
+await settle();
+check('too early: told why, the message keeps its buttons', /once the class has started/.test(find('POST', /\/webhooks\/900\/itoken$/)[0]?.body?.content || '') && find('PATCH', /@original/).length === 0);
+
 reset();
 on('POST', /action=discorddecide/, () => { throw new Error('down'); });
 on('POST', /\/webhooks\/900\/itoken$/, () => [200, {}]);
