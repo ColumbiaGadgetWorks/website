@@ -3,14 +3,19 @@
 // the bot, and passes the button presses back.
 //
 // POST /api/discord/notify, header X-Onboarding-Key (the DOLIBARR_API_KEY secret):
-//   {type: 'ask', channel, person: {user_id, username}, token, thread_name, card, files}
+//   {type: 'ask', channel, person: {user_id, username}, token, thread_name, card, files, thread_id}
 //       A private thread in the approvals channel with only that person in it (and
 //       whoever can manage threads), holding the card, its buttons and the files.
+//       With thread_id (their earlier thread in that channel), it goes there instead.
 //       -> {ok, user_id, thread_id, message_id}; 404 no-user when the person cannot
 //       be found or added, 502 discord when Discord refused.
-//   {type: 'close', items: [{thread_id, message_id, text}]}
+//   {type: 'close', items: [{thread_id, message_id, text, keep}]}
 //       The question was answered elsewhere: the message says what happened, the
-//       buttons go and the thread is archived. -> {ok, done}
+//       buttons go and the thread is archived (not with keep). -> {ok, done}
+//   {type: 'post', channel, title, text, url, thread_name}
+//       A message for everyone in the channel (the voting channel), mentioning no
+//       one; with thread_name, a public thread on it to discuss it.
+//       -> {ok, message_id, thread_id}
 //   {type: 'alert', channel, thread_id, people: [{email, user_id, username}], title, text}
 //       Posted in the private Alerts thread (made the first time; Dolibarr keeps its
 //       id), with those people in it. -> {ok, thread_id, people: [{email, user_id}]}
@@ -27,9 +32,17 @@
 // the values picked. Dolibarr (api.php?action=discorddecide) checks that the user
 // who pressed is the one the question was for, and decides.
 //
+// Member votes: the Vote button (action ballot) opens the ballot on screens only the
+// voter sees (ephemeral), one question at a time, then a page to check it. The
+// questions come from Dolibarr (action discordballot) at each step; the answers
+// picked so far ride in the buttons' custom_id (apb:<token>:<op>:<page>:<picks>, one
+// character per answer) and reach Dolibarr only when the ballot is cast. They are
+// never logged.
+//
 // Bindings: DISCORD_BOT_TOKEN, DOLIBARR_URL, DOLIBARR_API_KEY. The bot needs, in the
 // approvals channel: View Channel, Send Messages, Create Private Threads, Send
-// Messages in Threads, Manage Threads, Embed Links, Attach Files.
+// Messages in Threads, Manage Threads, Embed Links, Attach Files. In the voting
+// channel the same, and Create Public Threads.
 
 import { dolibarr } from './join.js';
 
@@ -66,10 +79,18 @@ async function discord(env, method, path, body) {
     payload = JSON.stringify(body);
   }
   let r;
-  try {
-    r = await fetch(API + path, { method, headers, body: payload });
-  } catch (e) {
-    return { ok: false, status: 0, data: { message: e.message } };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      r = await fetch(API + path, { method, headers, body: payload });
+    } catch (e) {
+      return { ok: false, status: 0, data: { message: e.message } };
+    }
+    // Rate limited (many ballots at once): wait as told, once, if it is short.
+    if (r.status !== 429 || attempt > 0) break;
+    let wait = Number(r.headers.get('retry-after')) || 0;
+    try { wait = Number((await r.clone().json()).retry_after) || wait; } catch { /* no body */ }
+    if (!(wait > 0 && wait <= 10)) break;
+    await new Promise((ok) => setTimeout(ok, Math.ceil(wait * 1000)));
   }
   const text = await r.text();
   let data = null;
@@ -95,6 +116,7 @@ export async function handleNotify(request, env) {
   if (b.type === 'ask') return ask(env, b);
   if (b.type === 'close') return close(env, b);
   if (b.type === 'alert') return alert(env, b);
+  if (b.type === 'post') return post(env, b);
   return fail('type', 400);
 }
 
@@ -211,14 +233,27 @@ async function ask(env, b) {
   const userId = await findUser(env, guildId, b.person);
   if (!userId) return fail('no-user', 404);
 
-  const t = await discord(env, 'POST', `/channels/${channel}/threads`, {
-    name: str(b.thread_name, 95) || 'Approval', type: 12, invitable: false, auto_archive_duration: 10080,
-  });
-  if (!t.ok) return fail('discord', 502);
-  const thread = t.data.id;
+  // Their earlier thread, when Dolibarr names one that is still in this channel.
+  let thread = '';
+  const earlier = snowflake(b.thread_id);
+  if (earlier) {
+    const t = await discord(env, 'GET', `/channels/${earlier}`);
+    if (t.ok && t.data && t.data.parent_id === channel) {
+      thread = earlier;
+      if (t.data.thread_metadata && t.data.thread_metadata.archived) await discord(env, 'PATCH', `/channels/${thread}`, { archived: false });
+    }
+  }
+  const made = !thread;
+  if (made) {
+    const t = await discord(env, 'POST', `/channels/${channel}/threads`, {
+      name: str(b.thread_name, 95) || 'Approval', type: 12, invitable: false, auto_archive_duration: 10080,
+    });
+    if (!t.ok) return fail('discord', 502);
+    thread = t.data.id;
+  }
   const joined = await discord(env, 'PUT', `/channels/${thread}/thread-members/${userId}`);
   if (!joined.ok) {
-    await discord(env, 'DELETE', `/channels/${thread}`);
+    if (made) await discord(env, 'DELETE', `/channels/${thread}`);
     return fail('no-user', 404);
   }
   const m = await postMessage(env, thread, {
@@ -228,7 +263,7 @@ async function ask(env, b) {
     components: buttonsOf(b.card, token),
   }, filesOf(b.files));
   if (!m.ok) {
-    await discord(env, 'DELETE', `/channels/${thread}`);
+    if (made) await discord(env, 'DELETE', `/channels/${thread}`);
     return fail('discord', 502);
   }
   return json({ ok: true, user_id: userId, thread_id: thread, message_id: m.data.id });
@@ -245,11 +280,11 @@ function settled(embeds, text) {
   return { embeds: [e], components: [] };
 }
 
-async function closeOne(env, threadId, messageId, text) {
+async function closeOne(env, threadId, messageId, text, archive = true) {
   const got = await discord(env, 'GET', `/channels/${threadId}/messages/${messageId}`);
   if (!got.ok) return false;
   const r = await discord(env, 'PATCH', `/channels/${threadId}/messages/${messageId}`, settled(got.data.embeds, text));
-  await discord(env, 'PATCH', `/channels/${threadId}`, { archived: true });
+  if (archive) await discord(env, 'PATCH', `/channels/${threadId}`, { archived: true });
   return r.ok;
 }
 
@@ -258,7 +293,7 @@ async function close(env, b) {
   for (const it of (Array.isArray(b.items) ? b.items : []).slice(0, 25)) {
     const threadId = snowflake(it && it.thread_id);
     const messageId = snowflake(it && it.message_id);
-    if (threadId && messageId && (await closeOne(env, threadId, messageId, it.text))) done++;
+    if (threadId && messageId && (await closeOne(env, threadId, messageId, it.text, !it.keep))) done++;
   }
   return json({ ok: true, done });
 }
@@ -303,10 +338,27 @@ async function alert(env, b) {
   return json({ ok: true, thread_id: thread, people: inThread });
 }
 
+// ---------- posts in the voting channel ----------
+
+async function post(env, b) {
+  const channel = snowflake(b.channel);
+  if (!channel) return fail('invalid', 400);
+  const e = { title: str(b.title, 256) || 'Notice', description: str(b.text, 4000), color: 0x2f6fb0 };
+  if (/^https:\/\//.test(String(b.url || ''))) e.url = String(b.url).slice(0, 2000);
+  const m = await discord(env, 'POST', `/channels/${channel}/messages`, { embeds: [e], allowed_mentions: { parse: [] } });
+  if (!m.ok) return fail('discord', 502);
+  let thread = '';
+  if (b.thread_name) {
+    const t = await discord(env, 'POST', `/channels/${channel}/messages/${m.data.id}/threads`, { name: str(b.thread_name, 95), auto_archive_duration: 10080 });
+    if (t.ok) thread = t.data.id;
+  }
+  return json({ ok: true, message_id: m.data.id, thread_id: thread });
+}
+
 // ---------- button presses ----------
 
 export function isApprovalInteraction(interaction) {
-  return (interaction.type === 3 || interaction.type === 5) && /^apvr?:/.test(String(interaction.data?.custom_id || ''));
+  return (interaction.type === 3 || interaction.type === 5) && /^(apv|apvr|apb):/.test(String(interaction.data?.custom_id || ''));
 }
 
 const respond = (obj) => Response.json(obj);
@@ -316,15 +368,23 @@ const FORMS = {
   reject: ['Reject', 'Why? The member is told this.', false],
   cant: ['I can\'t make it', 'Anything for the trainees? (optional)', false],
   other: ['Other', 'Your comment for the secretary', true],
+  notice: ['Send the notice to every voter?', 'A note for the record (optional)', false],
+  open: ['Open voting now?', 'A note for the record (optional)', false],
 };
 
 export function handleApprovalInteraction(interaction, env, ctx) {
+  if (String(interaction.data.custom_id).startsWith('apb:')) return handleBallot(interaction, env, ctx);
   const parts = String(interaction.data.custom_id).split(':');
   const token = parts[1] || '';
   const action = parts[2] || '';
   const user = snowflake(interaction.member?.user?.id || interaction.user?.id);
   if (!/^[0-9a-f]{32}$/.test(token) || !/^[a-z]{1,16}$/.test(action) || !user) {
     return respond({ type: 4, data: { content: 'That button is not one of ours.', flags: EPHEMERAL } });
+  }
+  // Vote: the ballot opens on screens only this person sees.
+  if (interaction.type === 3 && action === 'ballot') {
+    ctx.waitUntil(ballotShow(interaction, env, token, user, 0, ''));
+    return respond({ type: 5, data: { flags: EPHEMERAL } });
   }
   // A button that wants a reason first opens a form; the form comes back as type 5.
   if (interaction.type === 3 && parts[3] === 'r') {
@@ -380,5 +440,119 @@ async function decide(interaction, env, { token, action, user, reason, values })
   const by = user ? ` (<@${user}>)` : '';
   await hook(interaction, 'PATCH', '/messages/@original', settled(interaction.message?.embeds, `${d.text}${by}`));
   const thread = snowflake(interaction.channel_id || interaction.message?.channel_id);
-  if (thread) await discord(env, 'PATCH', `/channels/${thread}`, { archived: true });
+  // keep: a vote's thread goes on with the next message.
+  if (thread && !d.keep) await discord(env, 'PATCH', `/channels/${thread}`, { archived: true });
+}
+
+// ---------- the ballot ----------
+
+const PICKS = /^[0-9a-z]{0,58}$/;
+const ballotId = (token, op, page, picks) => `apb:${token}:${op}:${page}:${picks}`;
+
+// One screen of the ballot: question `page` (0-based), or the check page after the last.
+export function ballotScreen(token, b, page, picks) {
+  const qs = b.questions;
+  const n = qs.length;
+  const head = `**${str(b.title, 200)}**: your secret ballot. Only you can see these screens, and nothing is recorded until you cast it.`;
+  if (page >= n) {
+    const lines = qs.map((q, i) => {
+      const o = (q.options || []).find((x) => String(x.value) === picks[i]);
+      return `${i + 1}. ${str(q.title, 200)}: **${o ? str(o.label, 100) : '?'}**`;
+    });
+    return {
+      content: head,
+      embeds: [{ title: 'Check your ballot', description: `${lines.join('\n')}\n\nVoting closes ${str(b.closes, 100)}.`.slice(0, 4000), color: 0x2f6fb0 }],
+      components: [{ type: 1, components: [
+        { type: 2, style: 2, label: 'Back', custom_id: ballotId(token, 'b', n, picks) },
+        { type: 2, style: 3, label: 'Cast my ballot', custom_id: ballotId(token, 'c', n, picks) },
+      ] }],
+    };
+  }
+  const q = qs[page];
+  const prefix = picks.slice(0, page);
+  const chosen = picks[page] || '';
+  const e = { title: `${page + 1} of ${n}: ${str(q.title, 240)}`, color: 0x2f6fb0 };
+  if (q.text) e.description = str(q.text, 4000);
+  if (/^https:\/\//.test(String(q.url || ''))) e.url = String(q.url).slice(0, 2000);
+  const options = (q.options || []).slice(0, 25).filter((o) => o && /^[0-9a-z]$/.test(String(o.value)))
+    .map((o) => ({ label: str(o.label, 100) || String(o.value), value: String(o.value), default: String(o.value) === chosen }));
+  const buttons = [];
+  if (page > 0) buttons.push({ type: 2, style: 2, label: 'Back', custom_id: ballotId(token, 'b', page, prefix) });
+  buttons.push({ type: 2, style: 1, label: page + 1 < n ? 'Next' : 'Check my ballot', custom_id: ballotId(token, 'n', page, prefix + chosen), disabled: !chosen });
+  return {
+    content: head,
+    embeds: [e],
+    components: [
+      { type: 1, components: [{ type: 3, custom_id: ballotId(token, 's', page, prefix), placeholder: 'Pick your answer (Abstain is one)', min_values: 1, max_values: 1, options }] },
+      { type: 1, components: buttons },
+    ],
+  };
+}
+
+function handleBallot(interaction, env, ctx) {
+  const [, token = '', op = '', pageText = '', picks = ''] = String(interaction.data.custom_id).split(':');
+  const page = Number(pageText);
+  const user = snowflake(interaction.member?.user?.id || interaction.user?.id);
+  if (interaction.type !== 3 || !/^[0-9a-f]{32}$/.test(token) || !/^[snbc]$/.test(op) || !/^\d{1,2}$/.test(pageText) || !PICKS.test(picks) || !user) {
+    return respond({ type: 4, data: { content: 'That button is not one of ours.', flags: EPHEMERAL } });
+  }
+  if (op === 's') {
+    // An answer picked: shown as picked, and Next now carries it. Nothing leaves this screen.
+    const v = String((interaction.data.values || [])[0] || '');
+    if (!/^[0-9a-z]$/.test(v)) return respond({ type: 6 });
+    const components = (interaction.message?.components || []).map((row) => ({
+      type: 1,
+      components: (row.components || []).map((c) => {
+        if (c.type === 3) return { ...c, options: (c.options || []).map((o) => ({ ...o, default: o.value === v })) };
+        if (c.type === 2 && String(c.custom_id || '').startsWith(`apb:${token}:n:`)) return { ...c, custom_id: ballotId(token, 'n', page, picks + v), disabled: false };
+        return c;
+      }),
+    }));
+    return respond({ type: 7, data: { components } });
+  }
+  if (op === 'c') ctx.waitUntil(ballotCast(interaction, env, token, user, picks));
+  else ctx.waitUntil(ballotShow(interaction, env, token, user, op === 'n' ? page + 1 : Math.max(0, page - 1), picks));
+  return respond({ type: 6 });
+}
+
+async function ballotShow(interaction, env, token, user, page, picks) {
+  const show = (body) => hook(interaction, 'PATCH', '/messages/@original', body);
+  let r;
+  try {
+    r = await dolibarr(env, 'discordballot', { token, user });
+  } catch {
+    console.error('approvals: ballot fetch failed');
+    r = { data: {} };
+  }
+  const d = r.data || {};
+  if (!d.ok || !Array.isArray(d.questions) || !d.questions.length) {
+    await show({ content: d.text || 'Dolibarr could not be reached. Press Vote again in a while.', embeds: [], components: [] });
+    return;
+  }
+  if (d.questions.length > 58) {
+    await show({ content: 'This ballot is too long for Discord: use the ballot link in your email.', embeds: [], components: [] });
+    return;
+  }
+  await show(ballotScreen(token, d, Math.min(page, d.questions.length), picks.slice(0, d.questions.length)));
+}
+
+async function ballotCast(interaction, env, token, user, picks) {
+  const show = (body) => hook(interaction, 'PATCH', '/messages/@original', body);
+  let r;
+  try {
+    r = await dolibarr(env, 'discorddecide', { token, user, action: 'cast', reason: '', values: [picks] });
+  } catch {
+    console.error('approvals: cast failed');
+    r = { data: {} };
+  }
+  const d = r.data || {};
+  if (!d.ok) {
+    await show({ content: d.text || 'Dolibarr could not be reached, so your ballot was not cast. Press Cast my ballot again in a while.' });
+    return;
+  }
+  await show({ content: '', embeds: [{ title: /^Already settled/.test(String(d.text)) ? 'Nothing changed' : 'Your ballot was cast', description: str(d.text, 4000), color: 0x2ecc71 }], components: [] });
+  // The Vote button on the card in their thread goes too.
+  const thread = snowflake(interaction.channel_id || interaction.message?.channel_id);
+  const cardId = snowflake(d.message_id);
+  if (thread && cardId) await closeOne(env, thread, cardId, d.text, !d.keep);
 }
