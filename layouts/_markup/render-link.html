@@ -1,0 +1,7 @@
+{{- /* Hugo 0.171's built-in link hook blocks tel: links (they render as #ZgotmplZ). Allow tel: and render every other link as before. */ -}}
+{{- $dest := .Destination -}}
+{{- if hasPrefix $dest "tel:" -}}
+<a href="{{ $dest | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text }}</a>
+{{- else -}}
+<a href="{{ $dest }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text }}</a>
+{{- end -}}
