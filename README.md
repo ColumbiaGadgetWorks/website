@@ -304,6 +304,29 @@ that are already set. Finding someone by their Discord handle uses the server's 
 when that finds nobody, put their Discord user ID on their member card. Tests:
 `node src/approvals.test.mjs`.
 
+### Member votes on Discord
+
+With a **Voting channel ID** set in Dolibarr as well, member votes run there:
+
+- each voter Discord can reach gets **one private thread** for the whole vote: the notice
+  (with a link to run for a board seat), the reminder, and the ballot with a **Vote** button
+  (members Discord cannot reach get email, as before);
+- **Vote** opens the ballot on screens only the voter sees, one question at a time with the
+  candidates' statements, then a page to check the answers before **Cast my ballot**. The
+  answers reach Dolibarr only when it is cast and are never logged; the thread only shows
+  that they voted;
+- the notice, each bylaw question (with a public thread to discuss it), the opening and the
+  result are posted in the channel itself, mentioning no one. Not for a practice vote, and
+  not while Dolibarr's "Only these people, for now" is set;
+- the Secretary and the President get the vote's steps as buttons (Send notice, Send
+  reminder, Open voting, Remind non-voters) in their own thread in the approvals channel,
+  and a tiebreak as a list to pick the winner from.
+
+Setup: make the channel (for example `#voting`). Members may **View Channel**, **Read
+Message History** and **Send Messages in Threads** (to discuss), but not **Send Messages**.
+Give the bot the same permissions as in the approvals channel plus **Create Public Threads**,
+and put the channel's ID in **Voting channel ID** in Dolibarr.
+
 ## Email updates list
 
 The "Get updates by email" box sits above the footer on every page

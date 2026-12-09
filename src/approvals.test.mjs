@@ -264,6 +264,132 @@ r = await interact(press(`apv:${TOKEN}:all`));
 await settle();
 check('too early: told why, the message keeps its buttons', /once the class has started/.test(find('POST', /\/webhooks\/900\/itoken$/)[0]?.body?.content || '') && find('PATCH', /@original/).length === 0);
 
+// ---------- votes: one thread per voter, posts in the voting channel, the ballot ----------
+
+reset();
+on('GET', /\/channels\/200000000000000001$/, () => [200, { id: '200000000000000001', parent_id: CHANNEL, thread_metadata: { archived: true } }]);
+on('PATCH', /\/channels\/200000000000000001$/, () => [200, {}]);
+on('PUT', /\/thread-members\//, () => [204]);
+on('POST', /\/channels\/200000000000000001\/messages$/, () => [200, { id: '300000000000000005' }]);
+r = await notify(askBody({ thread_id: '200000000000000001' }));
+d = await r.json();
+check('ask with their earlier thread: posted there, no new thread', d.ok && d.thread_id === '200000000000000001' && d.message_id === '300000000000000005' && find('POST', /\/threads$/).length === 0, JSON.stringify(d));
+check('ask with their earlier thread: unarchived first', find('PATCH', /\/channels\/200000000000000001$/)[0]?.body?.archived === false);
+
+reset();
+on('GET', /\/channels\/200000000000000007$/, () => [200, { id: '200000000000000007', parent_id: '100000000000000999' }]);
+discordOk();
+r = await notify(askBody({ thread_id: '200000000000000007' }));
+d = await r.json();
+check('a thread from another channel is not reused', d.ok && d.thread_id === '200000000000000001' && find('POST', /\/threads$/).length === 1);
+
+reset();
+on('GET', /\/channels\/200000000000000001\/messages\/300000000000000001$/, () => [200, { embeds: [{ title: 'Your ballot' }] }]);
+on('PATCH', /\/channels\/200000000000000001\/messages\/300000000000000001$/, () => [200, {}]);
+on('PATCH', /\/channels\/200000000000000001$/, () => [200, {}]);
+d = await (await notify({ type: 'close', items: [{ thread_id: '200000000000000001', message_id: '300000000000000001', text: 'Voting has closed.', keep: 1 }] })).json();
+check('close with keep: the message is settled, the thread stays open', d.ok && d.done === 1 && find('PATCH', /\/channels\/200000000000000001$/).length === 0);
+
+reset();
+on('POST', /\/channels\/100000000000000001\/messages$/, () => [200, { id: '300000000000000008' }]);
+on('POST', /\/channels\/100000000000000001\/messages\/300000000000000008\/threads$/, () => [201, { id: '200000000000000008' }]);
+d = await (await notify({ type: 'post', channel: CHANNEL, title: 'Proposal: dues', text: 'Needs two-thirds. @everyone', url: 'https://github.com/x/y', thread_name: 'Discuss: dues' })).json();
+const posted = find('POST', /\/channels\/100000000000000001\/messages$/)[0]?.body;
+check('post: in the channel, mentioning no one', d.ok && d.message_id === '300000000000000008' && JSON.stringify(posted.allowed_mentions) === '{"parse":[]}' && posted.embeds[0].title === 'Proposal: dues' && posted.embeds[0].url === 'https://github.com/x/y');
+check('post: a public thread to discuss it', d.thread_id === '200000000000000008' && find('POST', /\/threads$/)[0].body.name === 'Discuss: dues');
+
+const BALLOT = {
+  ok: true, title: 'Annual meeting 2027', closes: 'Thursday 8 April 2027, 19:00',
+  questions: [
+    { title: 'Do you ratify the bylaws?', url: 'https://github.com/x/bylaws.md', text: 'Needs two-thirds of votes cast.', options: [{ value: '0', label: 'Yes' }, { value: '1', label: 'No' }, { value: '2', label: 'Abstain' }] },
+    { title: 'President (board seat)', text: 'Most votes wins.', options: [{ value: '0', label: 'Val One' }, { value: '1', label: 'Abstain' }] },
+  ],
+};
+const logged = [];
+const realLog = { warn: console.warn, error: console.error, log: console.log };
+for (const k of ['warn', 'error']) console[k] = (...a) => { logged.push(a.join(' ')); };
+const ballotRoutes = () => {
+  on('POST', /action=discordballot/, () => [200, BALLOT]);
+  on('PATCH', /\/webhooks\/900\/itoken\/messages\/@original$/, () => [200, {}]);
+};
+const lastScreen = () => find('PATCH', /@original$/).at(-1)?.body;
+
+reset();
+ballotRoutes();
+r = await interact(press(`apv:${TOKEN}:ballot`));
+d = await r.json();
+check('Vote: answered at once with a screen only they see', d.type === 5 && d.data.flags === 64);
+await settle();
+const fetched = find('POST', /action=discordballot/)[0];
+check('Vote: the questions come from Dolibarr for that token and person', fetched && fetched.body.token === TOKEN && fetched.body.user === USER);
+let screen = lastScreen();
+check('Vote: the first question, with its answers and the text link', screen.embeds[0].title === '1 of 2: Do you ratify the bylaws?' && screen.embeds[0].url === 'https://github.com/x/bylaws.md' && screen.components[0].components[0].options.length === 3);
+check('Vote: Next waits for an answer', screen.components[1].components[0].label === 'Next' && screen.components[1].components[0].disabled === true);
+check('Vote: nothing was decided', find('POST', /action=discorddecide/).length === 0);
+
+reset();
+r = await interact(press(`apb:${TOKEN}:s:0:`, { data: { custom_id: `apb:${TOKEN}:s:0:`, component_type: 3, values: ['1'] }, message: { id: '300000000000000099', components: screen.components } }));
+d = await r.json();
+const next = d.data?.components?.[1]?.components?.[0];
+check('a pick: the screen shows it, at once and without Dolibarr', d.type === 7 && calls.length === 0 && d.data.components[0].components[0].options.find((o) => o.default)?.value === '1');
+check('a pick: Next now carries it', next && next.custom_id === `apb:${TOKEN}:n:0:1` && next.disabled === false);
+
+reset();
+ballotRoutes();
+d = await (await interact(press(`apb:${TOKEN}:n:0:1`))).json();
+await settle();
+screen = lastScreen();
+check('Next: the second question, with Back', d.type === 6 && screen.embeds[0].title === '2 of 2: President (board seat)' && screen.components[1].components[0].custom_id === `apb:${TOKEN}:b:1:1` && screen.components[1].components[1].label === 'Check my ballot');
+
+reset();
+ballotRoutes();
+await interact(press(`apb:${TOKEN}:n:1:10`));
+await settle();
+screen = lastScreen();
+check('after the last question: a page to check the answers', screen.embeds[0].title === 'Check your ballot' && /1\. Do you ratify the bylaws\?: \*\*No\*\*/.test(screen.embeds[0].description) && /2\. President \(board seat\): \*\*Val One\*\*/.test(screen.embeds[0].description));
+check('the check page: Back, and Cast with all the answers', screen.components[0].components[0].custom_id === `apb:${TOKEN}:b:2:10` && screen.components[0].components[1].custom_id === `apb:${TOKEN}:c:2:10`);
+
+reset();
+ballotRoutes();
+await interact(press(`apb:${TOKEN}:b:2:10`));
+await settle();
+screen = lastScreen();
+check('Back: the last question again, its answer still picked', screen.embeds[0].title === '2 of 2: President (board seat)' && screen.components[0].components[0].options.find((o) => o.default)?.value === '0' && screen.components[1].components[1].custom_id === `apb:${TOKEN}:n:1:10`);
+
+reset();
+on('POST', /action=discorddecide/, () => [200, { ok: true, text: 'Your ballot was counted. How you voted is not recorded anywhere.', final: true, message_id: '300000000000000001', keep: true }]);
+on('PATCH', /\/webhooks\/900\/itoken\/messages\/@original$/, () => [200, {}]);
+on('GET', /\/channels\/200000000000000001\/messages\/300000000000000001$/, () => [200, { embeds: [{ title: 'Your ballot: Annual meeting 2027' }] }]);
+on('PATCH', /\/channels\/200000000000000001\/messages\/300000000000000001$/, () => [200, {}]);
+d = await (await interact(press(`apb:${TOKEN}:c:2:10`))).json();
+await settle();
+const cast = find('POST', /action=discorddecide/)[0];
+check('Cast: Dolibarr gets every answer at once', d.type === 6 && cast.body.action === 'cast' && JSON.stringify(cast.body.values) === '["10"]' && cast.body.token === TOKEN && cast.body.user === USER);
+check('Cast: the screen says it was counted, no buttons left', lastScreen().embeds[0].title === 'Your ballot was cast' && lastScreen().components.length === 0);
+check('Cast: the Vote button on the card goes, the thread stays open', find('PATCH', /\/channels\/200000000000000001\/messages\/300000000000000001$/)[0]?.body?.components?.length === 0 && find('PATCH', /\/channels\/200000000000000001$/).length === 0);
+
+reset();
+on('POST', /action=discorddecide/, () => [200, { ok: false, error: 'refused', text: 'Answer every question (Abstain is an answer). Press Vote to start again.' }]);
+on('PATCH', /\/webhooks\/900\/itoken\/messages\/@original$/, () => [200, {}]);
+await interact(press(`apb:${TOKEN}:c:2:1`));
+await settle();
+check('a refused ballot: told why, the card untouched', /Answer every question/.test(lastScreen().content) && find('GET', /\/messages\//).length === 0);
+
+reset();
+on('POST', /action=discordballot/, () => [200, { ok: false, error: 'voted', text: 'You have already voted. How you voted is not recorded anywhere.' }]);
+on('PATCH', /\/webhooks\/900\/itoken\/messages\/@original$/, () => [200, {}]);
+await interact(press(`apv:${TOKEN}:ballot`));
+await settle();
+check('Vote after voting: told so, no questions', /already voted/.test(lastScreen().content) && lastScreen().components.length === 0);
+
+reset();
+d = await (await interact(press(`apb:${TOKEN}:x:0:`))).json();
+const d2 = await (await interact(press(`apb:${TOKEN}:n:0:AB`))).json();
+check('a ballot button that is not ours is refused', d.type === 4 && d2.type === 4 && calls.length === 0);
+console.warn = realLog.warn;
+console.error = realLog.error;
+check('the answers are never logged', !logged.some((l) => /10|values|cast/.test(l)), JSON.stringify(logged));
+
 reset();
 on('POST', /action=discorddecide/, () => { throw new Error('down'); });
 on('POST', /\/webhooks\/900\/itoken$/, () => [200, {}]);
