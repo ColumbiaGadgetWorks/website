@@ -55,7 +55,7 @@ export async function handleCalendar(request, env, ctx) {
     const [y, m] = from.split('-').map(Number);
     const windowStart = new Date(Date.UTC(y, m - 1, 1));
     const windowEnd = new Date(Date.UTC(y, m - 1 + months, 1));
-    events = expand(parseICS(text, SITE_TZ), windowStart, windowEnd, SITE_TZ).slice(0, MAX_EVENTS);
+    events = expand(parseICS(text, SITE_TZ, { after: windowStart }), windowStart, windowEnd, SITE_TZ).slice(0, MAX_EVENTS);
   } catch {
     return json({ ok: false, error: 'feed-unreadable', events: [] }, 502, 'no-store');
   }
@@ -138,7 +138,7 @@ export async function handleCalendarFeed(request, env, ctx) {
     const [y, m] = startOfCurrentMonth().split('-').map(Number);
     const windowStart = new Date(Date.UTC(y, m - 1 - FEED_MONTHS_BACK, 1));
     const windowEnd = new Date(Date.UTC(y, m - 1 + FEED_MONTHS_AHEAD, 1));
-    const events = expand(parseICS(text, SITE_TZ), windowStart, windowEnd, SITE_TZ).slice(0, MAX_EVENTS * 2);
+    const events = expand(parseICS(text, SITE_TZ, { after: windowStart }), windowStart, windowEnd, SITE_TZ).slice(0, MAX_EVENTS * 2);
     body = await toICS(events, new URL(request.url).host);
   } catch {
     return new Response('Calendar unavailable', { status: 502, headers: { 'cache-control': 'no-store' } });
@@ -237,5 +237,5 @@ export async function occurrences(env, windowStart, windowEnd) {
   if (!/BEGIN:VCALENDAR/.test(text) || !/END:VCALENDAR\s*$/.test(text) || !/BEGIN:VEVENT/.test(text)) {
     throw new Error('calendar feed answered with an incomplete calendar');
   }
-  return expand(parseICS(text, SITE_TZ), windowStart, windowEnd, SITE_TZ).slice(0, MAX_EVENTS);
+  return expand(parseICS(text, SITE_TZ, { after: windowStart }), windowStart, windowEnd, SITE_TZ).slice(0, MAX_EVENTS);
 }
