@@ -201,7 +201,7 @@ async function buildEmbed(db, guildId, row) {
   if (recent.length) {
     fields.push({
       name: 'Recent',
-      value: recent.map((d) => `${d.donor || 'Anonymous'} — ${cur}${money(d.amount)}`).join('\n'),
+      value: recent.map((d) => `${d.donor || 'Anonymous'}: ${cur}${money(d.amount)}`).join('\n'),
       inline: false,
     });
   }
