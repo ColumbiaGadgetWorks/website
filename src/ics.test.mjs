@@ -223,5 +223,66 @@ check('all three separate EXDATE lines are honoured',
   multiEx.length === 1 && multiEx[0].day === '2026-11-05',
   multiEx.map(o => o.day).join(','));
 
+// 17. A daily series older than MAX_OCCURRENCES days still reaches the window.
+const oldDaily = run([
+  'BEGIN:VEVENT', 'UID:d@google.com', 'SUMMARY:Daily standup',
+  `DTSTART;TZID=${TZ}:20150105T090000`, 'RRULE:FREQ=DAILY', 'END:VEVENT',
+], '2026-11-01', '2026-11-08');
+check('a daily series from 2015 still shows in 2026',
+  oldDaily.length === 7 && oldDaily.every(o => local(o.start).endsWith('09:00')),
+  oldDaily.map(o => local(o.start)).join(' | '));
+
+// 18. parseICS's `after` drops past one-off events without changing the result.
+//     Past events, a past override, a series still running and events in the window.
+const mixed = [
+  'BEGIN:VEVENT', 'UID:past', 'SUMMARY:Past class', `DTSTART;TZID=${TZ}:20220301T180000`, 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:edge', 'SUMMARY:Night before', `DTSTART;TZID=${TZ}:20261031T230000`, 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:utc', 'SUMMARY:UTC edge', 'DTSTART:20261101T040000Z', 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:allday', 'SUMMARY:All day', 'DTSTART;VALUE=DATE:20261101', 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:ser', 'SUMMARY:Series', `DTSTART;TZID=${TZ}:20200102T180000`, 'RRULE:FREQ=WEEKLY;BYDAY=TH', 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:ser', 'SUMMARY:Series moved', `RECURRENCE-ID;TZID=${TZ}:20210107T180000`,
+  `DTSTART;TZID=${TZ}:20210108T180000`, 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:ser', 'SUMMARY:Series moved (window)', `RECURRENCE-ID;TZID=${TZ}:20261105T180000`,
+  `DTSTART;TZID=${TZ}:20261106T180000`, 'END:VEVENT',
+];
+const winFrom = new Date('2026-11-01T05:00:00Z'), winTo = new Date('2026-12-01T06:00:00Z');
+const full = expand(parseICS(ics(mixed), TZ), winFrom, winTo, TZ);
+const quick = expand(parseICS(ics(mixed), TZ, { after: winFrom }), winFrom, winTo, TZ);
+check('`after` gives the same occurrences as a full parse',
+  JSON.stringify(full) === JSON.stringify(quick) && full.some(o => o.title === 'Series moved (window)'),
+  `${full.length} vs ${quick.length}`);
+check('`after` really drops the past one-off',
+  parseICS(ics(mixed), TZ, { after: winFrom }).every(e => e.uid !== 'past'));
+
+// 19. CPU budget. The site runs on the Workers free plan: an invocation that
+//     uses more than 10 ms of CPU is stopped. A Google feed holds every past
+//     event, so time a five-year feed the way src/calendar.js reads it. Before
+//     the fix this took ~400 ms; the limit here is loose so a slow CI runner passes.
+{
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = (d) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00`;
+  const body = [];
+  for (let i = 0; i < 1500; i++) {
+    const d = new Date(Date.UTC(2021, 0, 4, 18) + i * 864e5);
+    body.push('BEGIN:VEVENT', `UID:c${i}@google.com`, `DTSTART;TZID=${TZ}:${stamp(d)}`, `DTEND;TZID=${TZ}:${stamp(new Date(d.getTime() + 72e5))}`,
+      'DTSTAMP:20261201T000000Z', 'STATUS:CONFIRMED', `SUMMARY:Class ${i}`, 'DESCRIPTION:Bring a laptop\\, a charger', 'LOCATION:Columbia\\, MO',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:This is an event reminder', 'TRIGGER:-PT30M', 'END:VALARM', 'END:VEVENT');
+  }
+  for (let k = 1; k <= 8; k++) {
+    body.push('BEGIN:VEVENT', `UID:w${k}@google.com`, `DTSTART;TZID=${TZ}:2021010${k}T183000`, `DTEND;TZID=${TZ}:2021010${k}T220000`,
+      'RRULE:FREQ=WEEKLY', `SUMMARY:Weekly ${k}`, 'END:VEVENT');
+  }
+  const text = ics(body);
+  const from = new Date('2026-11-01T00:00:00Z'), to = new Date('2027-12-01T00:00:00Z');
+  expand(parseICS(text, TZ, { after: from }), from, to, TZ); // warm up, as a live isolate is
+  let best = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const t = performance.now();
+    expand(parseICS(text, TZ, { after: from }), from, to, TZ);
+    best = Math.min(best, performance.now() - t);
+  }
+  check('a five-year feed parses well inside the CPU limit', best < 40, `${best.toFixed(1)} ms`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
