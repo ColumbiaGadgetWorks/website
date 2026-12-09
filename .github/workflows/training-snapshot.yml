@@ -7,8 +7,10 @@ on:
   schedule:
     - cron: '23 8 * * *'
   workflow_dispatch:
+# The default-branch ruleset only lets deploy keys push to main, so the commit is pushed with
+# the deploy key PUSH_DEPLOY_KEY from the push-to-default environment (usable from main only).
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -17,8 +19,11 @@ jobs:
   snapshot:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: push-to-default
     steps:
       - uses: actions/checkout@v4
+        with:
+          ssh-key: ${{ secrets.PUSH_DEPLOY_KEY }}
       - name: Fetch the catalog
         run: |
           curl -fsS https://columbiagadgetworks.org/api/training/catalog -o /tmp/catalog.json
