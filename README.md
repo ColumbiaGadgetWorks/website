@@ -268,6 +268,38 @@ It uses the `DISCORD_BOT_TOKEN` and `CALENDAR_ICS_URL` secrets that are already 
 like `discord events sync: 2 created, 0 updated, 0 removed, 0 failed` (Workers, website,
 Observability).
 
+## Discord approvals (from Dolibarr)
+
+Dolibarr's onboarding module asks people to decide purchase requests and held emails, and
+posts its alerts, in one approvals channel (`src/approvals.js`). It calls
+`POST /api/discord/notify` with the `DOLIBARR_API_KEY` key, and the bot:
+
+- makes a **private thread** for each person asked, with only them in it, holding the
+  details, the attached files and the buttons;
+- edits the message when the question is settled (by Discord or by the email link): it says
+  what happened, the buttons go and the thread is archived;
+- posts alerts in one private **Alerts** thread with the people alerts go to.
+
+A button press comes in on `/api/discord/interactions` like the `/fund` commands; the Worker
+passes it to Dolibarr (`discorddecide`), which checks that the person pressing is the one it
+asked. Reject asks for a reason first, which the member is told.
+
+Setup, once:
+
+1. Make the channel (for example `#approvals`). Members may **View Channel** and **Read
+   Message History**, but not **Send Messages**, **Send Messages in Threads** or **Create
+   Threads**.
+2. Give the bot, in that channel: **View Channel**, **Send Messages**, **Create Private
+   Threads**, **Send Messages in Threads**, **Manage Threads**, **Embed Links** and **Attach
+   Files**.
+3. In Dolibarr, put the channel's ID in **Approvals channel ID** (Onboarding setup, Discord
+   approvals) and check the "Who is asked on Discord" list there.
+
+It uses the `DISCORD_BOT_TOKEN`, `DISCORD_PUBLIC_KEY`, `DOLIBARR_URL` and `DOLIBARR_API_KEY`
+that are already set. Finding someone by their Discord handle uses the server's member search;
+when that finds nobody, put their Discord user ID on their member card. Tests:
+`node src/approvals.test.mjs`.
+
 ## Email updates list
 
 The "Get updates by email" box sits above the footer on every page
@@ -334,6 +366,30 @@ Until the first two are set the join page says online signup is unavailable and 
 directly, so this can be merged before Dolibarr is ready. `/api/health` shows `DOLIBARR` as true
 once they are present. The Turnstile widget on step 1 uses the
 action `join` with the same site key and secret as the contact form.
+
+## Member tab (tab.columbiagadgetworks.org)
+
+Members buy sodas, water and materials with prepaid credit by tapping an NFC tag (or scanning its
+QR code) with their phone. The pages are `src/tab.js`, served by this Worker on its own hostname:
+`/p/<product>` (the product, its price, the balance and a Buy button), `/balance`, `/add` (the
+Givebutter top-up page) and `/setup` (email, then an emailed code; the browser is then remembered
+with an HttpOnly cookie). The Worker stores nothing: balances, products, codes and the remembered
+browsers are in the Dolibarr onboarding module (Members, Onboarding, Member tabs), which also lists
+the link to write on each tag. Tests: `node src/tab.test.mjs`.
+
+Setup, once:
+
+- Workers & Pages, website, Settings, Domains & Routes, Add, Custom domain: `tab.columbiagadgetworks.org`.
+  Any hostname starting `tab.` gets the tab; the website's own hostname never does.
+- Turnstile: the site's widget already lists `columbiagadgetworks.org`, which covers its
+  subdomains. If the email form ever says the check failed, add `tab.columbiagadgetworks.org` under
+  the widget's Hostname management. Its public site key is `TURNSTILE_SITE_KEY` in `wrangler.jsonc` (the same key as `turnstileSiteKey` in
+  `hugo.toml`); the secret is the existing `TURNSTILE_SECRET`.
+- `DOLIBARR_URL` and `DOLIBARR_API_KEY` are the join page's.
+
+On the website's own hostname the tab's paths (`/p/*`, `/balance`, `/add`, `/setup`, listed in
+`run_worker_first`) are passed straight to the static site. For `wrangler dev`, add
+`--var TAB_HOST:localhost` to get the tab on localhost.
 
 ## After launch checklist
 

@@ -5,6 +5,7 @@ import { handleSubscribe, handleExport } from './subscribe.js';
 import { handleCalendar, handleCalendarFeed } from './calendar.js';
 import { handleFund } from './fund.js';
 import { handleDiscord, discordPublicKey, runSync } from './fund-discord.js';
+import { handleNotify } from './approvals.js';
 import { givebutterConfigured, givebutterLive } from './fund-givebutter.js';
 import { handleJoin, handleGivebutterWebhook, joinConfigured } from './join.js';
 import { handleTraining, handleTrainingLink, runTrainingSync } from './training.js';
@@ -12,10 +13,13 @@ import { handleVoting, handleVotingLink } from './voting.js';
 import { handleClasses, handleClassLink } from './classes.js';
 import { handleBudget, handlePurchase } from './budget.js';
 import { syncDiscordEvents, discordEventsConfigured } from './discord-events.js';
+import { handleTab, isTabHost } from './tab.js';
 
 export default {
   async fetch(request, env, ctx) {
-    const { pathname } = new URL(request.url);
+    const { pathname, hostname } = new URL(request.url);
+    // The member tab has its own hostname (tab.columbiagadgetworks.org) and only its own pages.
+    if (isTabHost(hostname, env)) return handleTab(request, env);
     if (pathname === '/api/contact') {
       if (request.method !== 'POST') return new Response('POST only', { status: 405 });
       return handleContact(request, env);
@@ -35,6 +39,10 @@ export default {
     if (pathname === '/api/fund/campaigns') {
       if (request.method !== 'GET') return new Response('GET only', { status: 405 });
       return handleFund(request, env, ctx);
+    }
+    if (pathname === '/api/discord/notify') {
+      if (request.method !== 'POST') return new Response('POST only', { status: 405 });
+      return handleNotify(request, env);
     }
     if (pathname === '/api/discord/interactions') {
       if (request.method !== 'POST') return new Response('POST only', { status: 405 });
@@ -93,6 +101,7 @@ export default {
           SUBSCRIBERS_EXPORT_TOKEN: Boolean(env.SUBSCRIBERS_EXPORT_TOKEN),
           DISCORD_SIGNUP_WEBHOOK_URL: Boolean(env.DISCORD_SIGNUP_WEBHOOK_URL),
           DOLIBARR: joinConfigured(env),
+          TURNSTILE_SITE_KEY: Boolean(env.TURNSTILE_SITE_KEY),
           DISCORD_EVENTS_SYNC: discordEventsConfigured(env),
           GIVEBUTTER_WEBHOOK_SECRET: Boolean(env.GIVEBUTTER_WEBHOOK_SECRET),
           GIVEBUTTER_API_KEY: givebutterConfigured(env),
