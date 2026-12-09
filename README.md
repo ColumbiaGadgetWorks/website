@@ -270,8 +270,9 @@ Observability).
 
 ## Discord approvals (from Dolibarr)
 
-Dolibarr's onboarding module asks people to decide purchase requests and held emails, and
-posts its alerts, in one approvals channel (`src/approvals.js`). It calls
+Dolibarr's onboarding module asks people to decide purchase requests and held emails, asks
+trainers, class instructors, deadline owners, the access reviewer and the treasurer what their
+emails ask them, and posts its alerts, in one approvals channel (`src/approvals.js`). It calls
 `POST /api/discord/notify` with the `DOLIBARR_API_KEY` key, and the bot:
 
 - makes a **private thread** for each person asked, with only them in it, holding the
@@ -282,7 +283,10 @@ posts its alerts, in one approvals channel (`src/approvals.js`). It calls
 
 A button press comes in on `/api/discord/interactions` like the `/fund` commands; the Worker
 passes it to Dolibarr (`discorddecide`), which checks that the person pressing is the one it
-asked. Reject asks for a reason first, which the member is told.
+asked. Reject asks for a reason first, which the member is told; "I can't make it" asks for
+an optional word to the trainees, and "Other" for a comment to the secretary. A card can also
+carry a list to pick from (who came to a class, who was trained), whose picks go to Dolibarr
+the same way, and link buttons that only open a page (the treasurer's filing page).
 
 Setup, once:
 
