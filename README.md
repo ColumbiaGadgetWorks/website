@@ -327,6 +327,12 @@ Message History** and **Send Messages in Threads** (to discuss), but not **Send 
 Give the bot the same permissions as in the approvals channel plus **Create Public Threads**,
 and put the channel's ID in **Voting channel ID** in Dolibarr.
 
+When only a member role may see the channel, put that role's ID in **Voter role ID** in
+Dolibarr too. Dolibarr then sends `require_role` with each ballot, and the Worker checks the
+voter has the role before making their thread (`GET /guilds/{id}/members/{user}`). Without
+it, the answer is `no-role` and Dolibarr emails that voter instead, so nobody gets a thread
+they cannot open.
+
 ## Email updates list
 
 The "Get updates by email" box sits above the footer on every page
