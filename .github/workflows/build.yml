@@ -37,7 +37,7 @@ jobs:
           extended: true
       - run: hugo --minify --gc --panicOnWarning
       - name: Check internal links
-        uses: wjdp/htmltest-action@master
+        uses: wjdp/htmltest-action@31be84a95c860a331e0cf9a99f71e3eb39d2f86b # master
         with:
           path: public
           config: .htmltest.yml
