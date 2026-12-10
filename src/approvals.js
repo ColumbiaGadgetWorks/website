@@ -232,6 +232,13 @@ async function ask(env, b) {
   if (!guildId) return fail('discord', 502);
   const userId = await findUser(env, guildId, b.person);
   if (!userId) return fail('no-user', 404);
+  // A channel only some roles can see (member votes): someone without the role could
+  // not open their thread, so refuse before making one and Dolibarr emails them instead.
+  const role = snowflake(b.require_role);
+  if (role) {
+    const mem = await discord(env, 'GET', `/guilds/${guildId}/members/${userId}`);
+    if (!mem.ok || !mem.data || !Array.isArray(mem.data.roles) || !mem.data.roles.includes(role)) return fail('no-role', 403);
+  }
 
   // Their earlier thread, when Dolibarr names one that is still in this channel.
   let thread = '';

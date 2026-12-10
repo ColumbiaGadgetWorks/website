@@ -123,6 +123,32 @@ on('DELETE', /\/channels\/200000000000000001$/, () => [200, {}]);
 r = await notify(askBody());
 check('cannot be added: the empty thread is deleted, no-user', r.status === 404 && find('DELETE', /\/channels\/200000000000000001$/).length === 1);
 
+const ROLE = '100000000000000050';
+const MEMBER = /\/guilds\/100000000000000002\/members\/100000000000000003$/;
+reset();
+discordOk();
+on('GET', MEMBER, () => [200, { user: { id: USER }, roles: ['100000000000000051', ROLE] }]);
+r = await notify(askBody({ require_role: ROLE }));
+d = await r.json();
+check('a role is needed and they have it: asked as usual', d.ok && d.thread_id === '200000000000000001' && find('GET', MEMBER).length === 1, JSON.stringify(d));
+
+reset();
+discordOk();
+on('GET', MEMBER, () => [200, { user: { id: USER }, roles: ['100000000000000051'] }]);
+r = await notify(askBody({ require_role: ROLE }));
+check('without the role: no-role, and no thread made', r.status === 403 && (await r.json()).error === 'no-role' && find('POST', /threads$/).length === 0 && find('PUT', /thread-members/).length === 0);
+
+reset();
+discordOk();
+on('GET', MEMBER, () => [404, { message: 'Unknown Member' }]);
+r = await notify(askBody({ require_role: ROLE }));
+check('no longer in the server: no-role, and no thread made', r.status === 403 && find('POST', /threads$/).length === 0);
+
+reset();
+discordOk();
+r = await notify(askBody());
+check('no role asked for: the member is not looked up', (await r.json()).ok && find('GET', MEMBER).length === 0);
+
 reset();
 r = await notify(askBody({ token: 'not-a-token' }));
 check('a bad token is refused', r.status === 400);
