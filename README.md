@@ -134,11 +134,12 @@ Setup, once:
 4. When the preview matches the Givebutter dashboard, set `GIVEBUTTER_SYNC` =
    `on` and run `/fund sync full:True` once more to import the history.
 
-**Big-gift thank-yous.** When the sync counts a new Givebutter gift of at least
-`FUND_ANNOUNCE_MIN` (default 5) that is under an hour old, the kiosk shows a
-thank-you banner for 5 minutes ("Jane just gave $25.00 toward ...", or "to CGW"
-for General) and the bot posts the same line in `FUND_ANNOUNCE_CHANNEL_ID`
-(falls back to `FUND_LOG_CHANNEL_ID`). Only the first name is used, and nobody
+**Big-gift thank-yous.** When the sync counts a new Givebutter gift that is
+under an hour old, the kiosk shows a thank-you banner with confetti for 5
+minutes ("Jane just gave $25.00 toward ...", or "to CGW" for General) if it is
+at least `FUND_ANNOUNCE_MIN` (default 5), and the bot posts the same line in
+`FUND_ANNOUNCE_CHANNEL_ID` (falls back to `FUND_LOG_CHANNEL_ID`) if it is at
+least `FUND_DISCORD_MIN` (default 20). Only the first name is used, and nobody
 is named when the donor gave anonymously. Whichever sync (the cron or `/fund sync`) first counts a gift announces it, so it
 is never announced twice. Full history imports never announce.
 

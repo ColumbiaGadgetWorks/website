@@ -24,3 +24,15 @@ test('announceable applies threshold and freshness', () => {
   ]);
   assert.deepEqual(got.map((t) => t.id), ['b']);
 });
+
+test('announceable uses a higher minimum for Discord', () => {
+  const now = new Date().toISOString();
+  const gifts = [
+    { id: 'a', amount: 5, ts: now },
+    { id: 'b', amount: 19.99, ts: now },
+    { id: 'c', amount: 20, ts: now },
+  ];
+  assert.deepEqual(announceable({}, gifts, 'kiosk').map((t) => t.id), ['a', 'b', 'c']);
+  assert.deepEqual(announceable({}, gifts, 'discord').map((t) => t.id), ['c']);
+  assert.deepEqual(announceable({ FUND_DISCORD_MIN: '50' }, gifts, 'discord').map((t) => t.id), []);
+});
