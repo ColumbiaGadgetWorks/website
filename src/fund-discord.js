@@ -368,14 +368,18 @@ export async function runSync(env, { full = false, fromCommand = false } = {}) {
 
 // Big new gifts: the kiosk banner (newest one, via /api/fund/campaigns) and a
 // thank-you in FUND_ANNOUNCE_CHANNEL_ID (falls back to FUND_LOG_CHANNEL_ID).
+// Each has its own minimum (see announceable).
 async function announceGifts(env, added) {
-  const gifts = announceable(env, added);
-  if (!gifts.length) return;
-  try {
-    await saveAnnouncement(env.FUND_DB, gifts[gifts.length - 1]);
-  } catch (err) {
-    console.error('announce: could not save', err);
+  const kiosk = announceable(env, added, 'kiosk');
+  if (kiosk.length) {
+    try {
+      await saveAnnouncement(env.FUND_DB, kiosk[kiosk.length - 1]);
+    } catch (err) {
+      console.error('announce: could not save', err);
+    }
   }
+  const gifts = announceable(env, added, 'discord');
+  if (!gifts.length) return;
   const channel = env.FUND_ANNOUNCE_CHANNEL_ID || env.FUND_LOG_CHANNEL_ID;
   if (!channel || !env.DISCORD_BOT_TOKEN) return;
   for (const g of gifts.slice(0, 5)) {
