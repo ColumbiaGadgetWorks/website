@@ -346,15 +346,17 @@ async function catalog(env) {
 // ---------------------------------------------------------------- scheduled
 
 // Every five minutes (src/index.js): every 15 minutes pull the catalog from
-// Dolibarr (which is how Dolibarr knows the website can reach it); note when
-// Dolibarr stops answering, and once it answers again tell it how long it was
-// out and email the people who asked to hear. Hourly, send Dolibarr the closed
-// days found on the shop calendar.
+// Dolibarr (which is how Dolibarr knows the website can reach it), and every
+// 5 while it is not answering, so a short blip (a restart during an update)
+// ends sooner and counts as minutes, not a whole 15; note when Dolibarr stops
+// answering, and once it answers again tell it how long it was out and email
+// the people who asked to hear. Hourly, send Dolibarr the closed days found on
+// the shop calendar.
 export async function runTrainingSync(env, now = new Date()) {
   if (!joinConfigured(env) || !env.SUBSCRIBERS) return 'not configured';
   const minute = now.getUTCMinutes();
   const out = [];
-  if (minute % 15 < 5) {
+  if (minute % 15 < 5 || (await env.SUBSCRIBERS.get(DOWN_KEY))) {
     const have = Number((await catalog(env)).version) || 0;
     const r = await dolibarr(env, 'catalog', { have });
     if (r.data?.ok && r.data.catalog) {
