@@ -1,7 +1,7 @@
 // Regression tests for the iCalendar reader in ics.js.
 // Run from the repository root with:  node src/ics.test.mjs
 // No dependencies and no test runner, so it works on a bare checkout.
-import { parseICS, expand } from './ics.js';
+import { parseICS, expand, wallParts, _internals } from './ics.js';
 
 const TZ = 'America/Chicago';
 let pass = 0, fail = 0;
@@ -282,6 +282,25 @@ check('`after` really drops the past one-off',
     best = Math.min(best, performance.now() - t);
   }
   check('a five-year feed parses well inside the CPU limit', best < 40, `${best.toFixed(1)} ms`);
+}
+
+// 20. Zone arithmetic. wallParts works US zones out without Intl (the CPU note in
+//     src/ics.js); it must agree with Intl at every hour, through every clock
+//     change, from 2008 to 2040, and fall back to Intl for anything else.
+{
+  const zones = ['America/Chicago', 'America/New_York', 'America/Denver', 'America/Los_Angeles', 'America/Phoenix', 'UTC'];
+  let bad = '';
+  for (const tz of zones) {
+    for (let t = Date.UTC(2008, 0, 1); t < Date.UTC(2041, 0, 1) && !bad; t += 36e5) {
+      const a = wallParts(new Date(t), tz), b = _internals.intlWallParts(new Date(t), tz);
+      if (JSON.stringify(a) !== JSON.stringify(b)) bad = `${tz} ${new Date(t).toISOString()}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
+    }
+  }
+  check('US zone arithmetic matches Intl every hour 2008-2040', !bad, bad);
+  const old = new Date(Date.UTC(2006, 3, 10, 12));
+  check('years before 2008 still go through Intl', JSON.stringify(wallParts(old, TZ)) === JSON.stringify(_internals.intlWallParts(old, TZ)));
+  const ldn = new Date(Date.UTC(2026, 6, 1, 12));
+  check('other zones still go through Intl', wallParts(ldn, 'Europe/London').h === 13);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -14,7 +14,7 @@
 // visitors does not hammer Google, while an edit to the calendar still shows up
 // within minutes without rebuilding the site.
 
-import { parseICS, expand } from './ics.js';
+import { parseICS, expand, wallParts } from './ics.js';
 
 const CACHE_SECONDS = 600; // 10 minutes
 const MAX_MONTHS = 12;
@@ -95,11 +95,9 @@ function parseMonth(v) {
 }
 
 function startOfCurrentMonth() {
-  const now = new Date();
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: SITE_TZ, year: 'numeric', month: '2-digit' })
-    .formatToParts(now)
-    .reduce((a, x) => ((a[x.type] = x.value), a), {});
-  return `${p.year}-${p.month}`;
+  // wallParts, not a new Intl.DateTimeFormat: see the CPU note in src/ics.js.
+  const p = wallParts(new Date(), SITE_TZ);
+  return `${p.y}-${String(p.mo).padStart(2, '0')}`;
 }
 
 // Subscribable feed, mounted at GET /api/calendar.ics by src/index.js.
