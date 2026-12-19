@@ -4,6 +4,7 @@
 // (src/fund-discord.js); read here for the /kiosk/ page at
 // GET /api/fund/campaigns.
 
+import { wallParts } from './ics.js';
 import { currentAnnouncement } from './fund-givebutter.js';
 
 const CACHE_SECONDS = 15;
@@ -42,7 +43,8 @@ export async function topDonors(db, guildId, name, limit) {
 
 // Gifts counted so far this calendar year (Central time), across every fund.
 export async function yearTotals(db, now = new Date()) {
-  const year = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric' }).format(now));
+  // wallParts, not Intl: the kiosk polls this every 30 s (see the CPU note in src/ics.js).
+  const year = wallParts(now, 'America/Chicago').y;
   const row = await db
     .prepare("SELECT COALESCE(SUM(amount), 0) AS raised, COUNT(*) AS count FROM donation WHERE ts >= ?")
     .bind(`${year}-01-01T06:00:00`)

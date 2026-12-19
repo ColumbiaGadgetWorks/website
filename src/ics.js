@@ -135,9 +135,49 @@ function surelyOutside(value, from, to) {
   return value.rough + 2 * 864e5 < from.getTime() || value.rough - 2 * 864e5 > to.getTime();
 }
 
+// CPU budget, again: the first Intl.DateTimeFormat with a timeZone in a fresh
+// isolate loads the zone data, ~14 ms on its own, and every formatToParts call
+// after that is the bulk of a parse. Crons and the kiosk's polls usually land
+// on a fresh isolate. So the zones a US calendar uses are worked out by
+// arithmetic: standard offset, plus an hour from 2:00 local on the second
+// Sunday of March to 2:00 local on the first Sunday of November (US rules since
+// 2007). Any other zone or year goes through Intl as before; a test checks the
+// arithmetic against Intl hour by hour.
+const US_ZONES = {
+  'America/New_York': -5, 'America/Detroit': -5, 'America/Chicago': -6,
+  'America/Denver': -7, 'America/Los_Angeles': -8,
+};
+const FIXED_ZONES = { UTC: 0, 'Etc/UTC': 0, GMT: 0, 'Etc/GMT': 0, 'America/Phoenix': -7 };
+
+function nthSundayUTC(y, month0, nth) {
+  const firstDow = new Date(Date.UTC(y, month0, 1)).getUTCDay();
+  return 1 + ((7 - firstDow) % 7) + (nth - 1) * 7;
+}
+
+// Offset in ms, or null when the zone or year is not covered here.
+function knownOffset(t, tz) {
+  if (tz in FIXED_ZONES) return FIXED_ZONES[tz] * 36e5;
+  const std = US_ZONES[tz];
+  if (std === undefined) return null;
+  const y = new Date(t).getUTCFullYear();
+  if (y < 2008 || y > 2099) return null;
+  const start = Date.UTC(y, 2, nthSundayUTC(y, 2, 2), 2) - std * 36e5;
+  const end = Date.UTC(y, 10, nthSundayUTC(y, 10, 1), 2) - (std + 1) * 36e5;
+  return (t >= start && t < end ? std + 1 : std) * 36e5;
+}
+
 // Calendar arithmetic has to happen in the event's own zone, or a weekly event
 // shifts by an hour when the clocks change.
-function wallParts(instant, tz) {
+export function wallParts(instant, tz) {
+  const off = knownOffset(instant.getTime(), tz);
+  if (off !== null) {
+    const w = new Date(instant.getTime() + off);
+    return { y: w.getUTCFullYear(), mo: w.getUTCMonth() + 1, d: w.getUTCDate(), h: w.getUTCHours(), mi: w.getUTCMinutes(), s: w.getUTCSeconds() };
+  }
+  return intlWallParts(instant, tz);
+}
+
+function intlWallParts(instant, tz) {
   const p = {};
   for (const part of formatter(tz).formatToParts(instant)) p[part.type] = part.value;
   return { y: +p.year, mo: +p.month, d: +p.day, h: +(p.hour % 24), mi: +p.minute, s: +p.second };
@@ -449,4 +489,4 @@ function toOccurrence(e, start, durationMs, tz) {
   };
 }
 
-export const _internals = { zonedToInstant, wallParts, nthWeekdayOfMonth, parseRRule, expandRRule };
+export const _internals = { zonedToInstant, intlWallParts, nthWeekdayOfMonth, parseRRule, expandRRule };
