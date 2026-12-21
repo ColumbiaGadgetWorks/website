@@ -13,12 +13,15 @@
 //
 // Routes:
 //   GET  /api/training/catalog        the copy above
-//   GET  /api/training/slots?tool=ID  open sessions (asks Dolibarr; a minute of edge cache)
+//   GET  /api/training/slots?tool=ID  open trainer times, the old way (asks Dolibarr; a minute of edge cache)
+//   GET  /api/training/dates?tool=ID  open training nights to request (Thursdays; same cache)
 //   POST /api/training/trainee        {email, cf-turnstile-response} -> member/non-member/new,
 //                                     what is left to sign, and a session for the next calls
 //   POST /api/training/new            {session, firstname, lastname, discord, notify_*}
 //   POST /api/training/signlink       {session}  emails the signing link
-//   POST /api/training/book           {session, tool, slot, start} -> ref, key, amount
+//   POST /api/training/book           {session, tool, slot, start, pay} -> ref, key, amount
+//                                     slot 0: a request for a training night, paid by
+//                                     pay = tab, venmo or givebutter
 //   POST /api/training/status         {ref, key}  has the payment arrived
 //   POST /api/training/trainer        {email, cf-turnstile-response}  "I'm a trainer: train someone
 //                                     now": Dolibarr emails a trainer their link (same answer for anyone)
@@ -128,6 +131,7 @@ export async function handleTraining(request, env, ctx, pathname) {
   }
   if (!joinConfigured(env)) return fail('config', 503);
   if (route === 'slots') return handleSlots(request, env, ctx);
+  if (route === 'dates') return handleSlots(request, env, ctx, 'dates');
   if (route === 'class' && request.method === 'GET') {
     const code = str(new URL(request.url).searchParams.get('c'), 20);
     if (!code) return fail('closed', 404);
@@ -164,7 +168,8 @@ export async function handleTraining(request, env, ctx, pathname) {
       if (await isRateLimited(env, ip, 'rls', 10)) return fail('slow', 429);
       return relay(await dolibarr(env, 'signlink', { email }));
     }
-    return relay(await dolibarr(env, 'book', { email, ip, tool: str(data.tool, 64), slot: Number(data.slot) || 0, start: str(data.start, 40) }));
+    const pay = ['tab', 'venmo', 'givebutter'].includes(data.pay) ? data.pay : 'givebutter';
+    return relay(await dolibarr(env, 'book', { email, ip, tool: str(data.tool, 64), slot: Number(data.slot) || 0, start: str(data.start, 40), pay }));
   }
   if (route === 'status') return relay(await dolibarr(env, 'bookingstatus', { ref: str(data.ref, 20), key: str(data.key, 64) }));
   if (route === 'trainer') {
@@ -210,13 +215,13 @@ export async function handleTraining(request, env, ctx, pathname) {
   return new Response('Not found', { status: 404 });
 }
 
-async function handleSlots(request, env, ctx) {
+async function handleSlots(request, env, ctx, action = 'slots') {
   const tool = str(new URL(request.url).searchParams.get('tool'), 64);
-  const cacheKey = new Request(`https://training.internal/slots?tool=${encodeURIComponent(tool)}`);
+  const cacheKey = new Request(`https://training.internal/${action}?tool=${encodeURIComponent(tool)}`);
   const cache = caches.default;
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
-  const r = await dolibarr(env, 'slots', { tool });
+  const r = await dolibarr(env, action, { tool });
   if (isDown(r)) return fail('unavailable', 503);
   const res = json(r.data, r.status, r.data?.ok ? 'public, max-age=60' : 'no-store');
   if (r.data?.ok) ctx.waitUntil(cache.put(cacheKey, res.clone()));

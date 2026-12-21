@@ -1,8 +1,9 @@
 {{- /* Book a tool training. All state lives in Dolibarr; the Worker (src/training.js)
        passes calls through. Steps: email (Turnstile) -> name if new -> signing link
-       by email if the waiver (or, for members, the agreement) is missing -> tool,
-       trainer and time -> hold the seat and pay on Givebutter -> wait for the
-       payment. The signing link comes back here with #s=<token>.
+       by email if the waiver (or, for members, the agreement) is missing -> tool
+       and training night -> pay (member tab, Venmo or Givebutter) -> the request
+       waits for a trainer to take it on Discord. The signing link comes back here
+       with #s=<token>.
        On the spot: a trainer asks for their link here ("I'm a trainer"); the trainee
        they send a request to says yes in an email and comes back here with
        #spot=<ref>.<key> to give a name if new, sign, and pay. */ -}}
@@ -38,7 +39,7 @@
 
   <div class="tb-panel" id="tb-trainer-sent" hidden>
     <h2>Check your email</h2>
-    <p>If <strong id="tb-trainer-to"></strong> belongs to a trainer, a link is on its way. It works for 2 hours. Open it, pick the tool and type the trainee's email. Nothing arriving? Only trainers with a training time on a tool, who are current members and trained on it themselves, get a link; ask the secretary.</p>
+    <p>If <strong id="tb-trainer-to"></strong> belongs to a trainer, a link is on its way. It works for 2 hours. Open it, pick the tool and type the trainee's email. Nothing arriving? Only current members who train on a tool (the zone's Boss, or someone the Boss appointed) get a link; ask your Zone Boss. On open night you can also press <strong>Start a training now</strong> in #training on Discord.</p>
   </div>
 
   <div class="tb-panel" id="tb-down" hidden>
@@ -70,33 +71,44 @@
   </div>
 
   <div class="tb-panel" id="tb-signed" hidden>
-    <div class="callout ok"><p><strong>Signed, thank you.</strong> Type your email again to pick a time.</p></div>
+    <div class="callout ok"><p><strong>Signed, thank you.</strong> Type your email again to pick a night.</p></div>
   </div>
 
   <form class="contact-form tb-panel" id="tb-pick" hidden>
-    <h2>Pick your training</h2>
+    <h2>Request a training</h2>
+    <p>Trainings happen on open night, <strong>Thursdays at 6 PM</strong>. Pick the tool and the night; a trainer then confirms they can be there. Our trainers are volunteers, so <strong>asking a few days ahead</strong> gives one the best chance to say yes. You can ask up to a day before.</p>
     <div class="field"><label for="tb-tool">Tool</label><select id="tb-tool" required></select></div>
     <p class="tb-facts" id="tb-facts"></p>
-    <fieldset class="tb-slots"><legend>Date, time and trainer</legend><div id="tb-slots"><p class="muted">Loading the open times…</p></div></fieldset>
+    <p class="muted small" id="tb-orient" hidden>First time at the shop? Your trainer gives you the free shop orientation before the tool training.</p>
+    <fieldset class="tb-slots"><legend>Training night</legend><div id="tb-slots"><p class="muted">Loading the open nights…</p></div></fieldset>
+    <fieldset class="tb-slots"><legend>How to pay</legend><div id="tb-paywith"></div></fieldset>
     <div class="tb-terms">
-      <p><strong>Before you book:</strong> you pay now to hold your seat, at exactly the price shown; do not change the amount at checkout. Cancel at least {{ $p.trainingCancelHours | default 2 }} hours before for a full refund or a new date (the link is in your confirmation email). If you miss your training, you can pick one new date at no charge; after a second miss the fee is kept. If your trainer cannot make it, you choose a new date or a refund.</p>
+      <p><strong>Before you ask:</strong> you pay now, at exactly the price shown. If no trainer confirms within a day, or the night is cancelled, you choose a new date or your money back. You can cancel or change the date any time before the night with the link in your email. If you miss your training, you can pick one new date at no charge, but the fee is not refunded.</p>
       <label class="join-check"><input type="checkbox" id="tb-agree" required> I agree</label>
     </div>
-    <button class="btn btn-primary" type="submit" id="tb-book">Book and pay</button>
+    <button class="btn btn-primary" type="submit" id="tb-book">Request and pay</button>
   </form>
 
   <div class="tb-panel" id="tb-pay" hidden>
     <h2>Pay <span id="tb-amount"></span> to confirm</h2>
     <p class="tb-summary" id="tb-summary"></p>
-    <p><strong>Use this email at checkout: <span id="tb-pay-email"></span></strong> That is how we match your payment to your booking. <span id="tb-hold">Your seat is held for 30 minutes.</span></p>
+    <p><strong>Use this email at checkout: <span id="tb-pay-email"></span></strong> That is how we match your payment to your booking. <span id="tb-hold">Your place is held for 30 minutes.</span></p>
     <div class="callout warn"><p><strong>Do not change the amount on the next page.</strong> Pay exactly <span id="tb-amount-again"></span>, once (not monthly). A different amount cannot be matched to your booking, so your payment might not go through and your seat would not be confirmed.</p></div>
     <div class="gb-embed" id="tb-widget"></div>
     <p id="tb-link" hidden><a class="btn btn-primary btn-lg" rel="noopener" target="_blank">Pay on Givebutter</a></p>
     <p class="muted small" id="tb-wait">Waiting for the payment. This page updates on its own; you will also get a confirmation email.</p>
   </div>
 
+  <div class="tb-panel" id="tb-venmo" hidden>
+    <h2>Pay <span id="tb-venmo-amount"></span> on Venmo</h2>
+    <p class="tb-summary" id="tb-venmo-summary"></p>
+    <p>Send <strong id="tb-venmo-amount2"></strong> to <strong id="tb-venmo-to"></strong> with this in the note: <strong id="tb-venmo-note"></strong></p>
+    <div class="callout warn"><p><strong>Put <span id="tb-venmo-note2"></span> in the Venmo note</strong> and pay the exact amount. That is how we match your payment to your request. Pay by <span id="tb-venmo-by"></span>, or the request lapses.</p></div>
+    <p class="muted small">Venmo payments reach us within about an hour. You get an email when it arrives; this page also updates on its own.</p>
+  </div>
+
   <div class="callout ok tb-panel" id="tb-done" hidden>
-    <p><strong>You are booked.</strong> <span id="tb-done-text"></span> A confirmation is on its way to your inbox, with a link to cancel or change the date. Your trainer will confirm the session. Read the <a id="tb-wiki" rel="noopener">training guide</a> before you come.</p>
+    <p><strong>Request received.</strong> <span id="tb-done-text"></span> It is being reviewed for availability: a trainer confirms within a day, and you get an email as soon as one does. If nobody can make it, you choose a new date or your money back. Read the <a id="tb-wiki" rel="noopener">training guide</a> before you come.</p>
   </div>
   {{- end }}
 </div>
@@ -125,8 +137,11 @@
     captcha: 'The spam check did not pass. Tick it again and press Continue.',
     slow: 'Too many tries from here. Try again in an hour.',
     session: 'This page sat too long. Type your email again.',
-    full: 'That time was just taken. Pick another.',
-    already: 'You already have a booking for this tool. Check your email for its links.',
+    full: 'That night just filled up. Pick another.',
+    already: 'You already have a request or booking for this tool. Check your email for its links.',
+    trained: 'You are already trained on this tool.',
+    age: 'This tool needs an older trainee. Ask us if you think that is wrong.',
+    tab_member: 'Only members can pay from a member tab. Pick Venmo or Givebutter.',
     paperwork: 'Something still needs signing. Type your email again.',
     config: 'Online booking is not set up yet.'
   };
@@ -257,9 +272,9 @@
   function fillTools() {
     var sel = $('tb-tool');
     sel.textContent = '';
-    var tools = (catalog.tools || []).filter(function (t) { return t.bookable; });
+    var tools = (catalog.tools || []).filter(function (t) { return t.requests; });
     tools.forEach(function (t) { sel.add(new Option(t.name + ' (' + t.zone + ')', t.id, false, t.id === state.tool)); });
-    if (!tools.length) { $('tb-slots').innerHTML = '<p class="muted">No trainings can be booked online right now.</p>'; }
+    if (!tools.length) { $('tb-slots').innerHTML = '<p class="muted">No trainings can be requested online right now.</p>'; }
     show('tb-pick');
     toolChanged();
   }
@@ -272,23 +287,43 @@
       var s = document.createElement('span'); s.textContent = f[0] + ' '; var b = document.createElement('strong'); b.textContent = f[1]; s.appendChild(b); $('tb-facts').appendChild(s);
     });
     if (!member) { var m = document.createElement('span'); m.className = 'muted'; m.textContent = 'Members pay ' + money(t.member_fee); $('tb-facts').appendChild(m); }
-    $('tb-book').textContent = 'Book and pay ' + money(member ? t.member_fee : t.fee);
-    $('tb-slots').innerHTML = '<p class="muted">Loading the open times…</p>';
-    call('slots?tool=' + encodeURIComponent(t.id), null, 'GET').then(function (j) {
+    var price = member ? t.member_fee : t.fee;
+    $('tb-book').textContent = price > 0 ? 'Request and pay ' + money(price) : 'Request';
+    $('tb-orient').hidden = member;
+    $('tb-slots').innerHTML = '<p class="muted">Loading the open nights…</p>';
+    call('dates?tool=' + encodeURIComponent(t.id), null, 'GET').then(function (j) {
       if (j.error === 'unavailable') return show('tb-down');
       var box = $('tb-slots');
       box.textContent = '';
-      var slots = (j.slots || []);
-      if (!slots.length) { box.innerHTML = '<p class="muted">No open times in the next few weeks. Check back soon, or <a href="/contact/">contact us</a>.</p>'; return; }
+      var slots = (j.dates || []);
+      if (!slots.length) { box.innerHTML = '<p class="muted">No training nights are open for this tool in the next few weeks. Check back soon, or <a href="/contact/">contact us</a>.</p>'; }
       slots.forEach(function (s, i) {
         var l = document.createElement('label'); l.className = 'tb-slot';
         var r = document.createElement('input'); r.type = 'radio'; r.name = 'slot'; r.value = i; r.required = true;
         l.appendChild(r);
-        var span = document.createElement('span'); span.textContent = s.label + ' with ' + s.trainer + ' ';
-        var sm = document.createElement('small'); sm.textContent = s.seats > 1 ? '(' + s.seats_left + ' of ' + s.seats + ' seats left)' : '';
+        var span = document.createElement('span'); span.textContent = s.label + ' ';
+        var sm = document.createElement('small'); sm.textContent = '(' + s.seats_left + ' of ' + s.seats + ' places left)';
         span.appendChild(sm); l.appendChild(span); box.appendChild(l);
       });
       box.slots = slots;
+      state.venmo = j.venmo || '';
+      state.topup = j.topup_url || '';
+      payChoices(price);
+    });
+  }
+  // Members can pay from their tab; everyone can use Venmo (when set up) or Givebutter.
+  function payChoices(price) {
+    var box = $('tb-paywith');
+    box.textContent = '';
+    box.parentNode.hidden = !(price > 0);
+    var opts = [];
+    if (state.kind === 'member') opts.push(['tab', 'From my member tab']);
+    if (state.venmo) opts.push(['venmo', 'Venmo (' + state.venmo + ')']);
+    if (campaign) opts.push(['givebutter', 'Card or bank on Givebutter']);
+    opts.forEach(function (o, i) {
+      var l = document.createElement('label'); l.className = 'tb-slot';
+      var r = document.createElement('input'); r.type = 'radio'; r.name = 'paywith'; r.value = o[0]; r.checked = i === 0;
+      l.appendChild(r); l.appendChild(document.createTextNode(' ' + o[1])); box.appendChild(l);
     });
   }
   $('tb-tool').addEventListener('change', toolChanged);
@@ -302,23 +337,56 @@
     var s = $('tb-slots').slots[Number(chosen.value)];
     var btn = $('tb-book');
     btn.disabled = true;
-    call('book', { session: state.session, tool: $('tb-tool').value, slot: s.slot, start: s.start }).then(function (j) {
+    var pw = document.querySelector('#tb-paywith input[name=paywith]:checked');
+    var paywith = pw ? pw.value : 'givebutter';
+    call('book', { session: state.session, tool: $('tb-tool').value, slot: 0, start: s.start, pay: paywith }).then(function (j) {
       btn.disabled = false;
       if (j.error === 'unavailable') return show('tb-down');
       if (j.error === 'paperwork') { state.needs = j.needs || []; return next(); }
       if (j.error === 'session') return show('tb-email');
+      if (j.error === 'tab_short') { return tabShort(j); }
       if (!j.ok) { error(j.error); if (j.error === 'full') toolChanged(); return; }
+      if (j.paid) return requested(j);
+      if (j.pay === 'venmo') return venmo(j);
       pay(j);
     });
   });
+  // The tab does not cover the fee: top it up, or pay another way.
+  function tabShort(j) {
+    var e = $('tb-error');
+    e.textContent = 'Your member tab has ' + money(j.balance || 0) + ', and this training is ' + money(j.amount) + '. Add money to your tab first, or pick Venmo or Givebutter below. ';
+    if (state.topup) { var a = document.createElement('a'); a.href = state.topup; a.rel = 'noopener'; a.target = '_blank'; a.textContent = 'Add money to my tab'; e.appendChild(a); }
+    e.hidden = false;
+    e.scrollIntoView({ block: 'nearest' });
+  }
+  function requested(b) {
+    var t = (catalog.tools || []).filter(function (x) { return x.name === b.tool; })[0];
+    if (t && t.wiki) $('tb-wiki').href = t.wiki;
+    $('tb-done-text').textContent = b.tool + ', ' + b.when + (b.pay === 'tab' ? '. Paid ' + money(b.amount) + ' from your tab (' + money(b.balance || 0) + ' left).' : '.') + ' Request ' + b.ref + '.';
+    history.replaceState(null, '', location.pathname);
+    show('tb-done');
+  }
+  function venmo(b) {
+    ['tb-venmo-amount', 'tb-venmo-amount2'].forEach(function (id) { $(id).textContent = money(b.amount); });
+    ['tb-venmo-note', 'tb-venmo-note2'].forEach(function (id) { $(id).textContent = b.note || b.ref; });
+    $('tb-venmo-to').textContent = b.venmo || state.venmo;
+    $('tb-venmo-by').textContent = b.hold_label || '';
+    $('tb-venmo-summary').textContent = b.tool + ', ' + b.when + ' (' + b.zone + '). Request ' + b.ref + '.';
+    show('tb-venmo');
+    var tries = 0;
+    var timer = setInterval(function () {
+      if (++tries > 720) { clearInterval(timer); return; }
+      call('status', { ref: b.ref, key: b.key }).then(function (j) { if (j.ok && j.paid) { clearInterval(timer); requested(b); } });
+    }, 10000);
+  }
   function pay(b) {
     $('tb-amount').textContent = money(b.amount);
     $('tb-amount-again').textContent = money(b.amount);
-    $('tb-summary').textContent = b.tool + ' with ' + b.trainer + ', ' + b.when + ' (' + b.zone + '). Booking ' + b.ref + '.';
+    $('tb-summary').textContent = b.tool + (b.trainer ? ' with ' + b.trainer : '') + ', ' + b.when + ' (' + b.zone + '). ' + (b.request ? 'Request ' : 'Booking ') + b.ref + '.';
     $('tb-pay-email').textContent = b.email;
     var t = (catalog.tools || []).filter(function (x) { return x.name === b.tool; })[0];
     if (t && t.wiki) $('tb-wiki').href = t.wiki;
-    $('tb-done-text').textContent = b.tool + ' with ' + b.trainer + ', ' + b.when + '.';
+    $('tb-done-text').textContent = b.tool + (b.trainer ? ' with ' + b.trainer : '') + ', ' + b.when + '.';
     if (b.spot) {
       $('tb-summary').textContent = b.tool + ' training with ' + b.trainer + ' now (' + b.zone + '). Request ' + b.ref + '.';
       $('tb-hold').textContent = 'This request expires at ' + b.expires_label + ', 4 hours after your trainer sent it.';
@@ -344,9 +412,9 @@
     var timer = setInterval(function () {
       if (++tries > 360) { clearInterval(timer); return; }
       call('status', { ref: b.ref, key: b.key }).then(function (j) {
-        if (j.ok && j.paid) { clearInterval(timer); if (b.spot) return spotDone(b); history.replaceState(null, '', location.pathname); show('tb-done'); }
+        if (j.ok && j.paid) { clearInterval(timer); if (b.spot) return spotDone(b); return requested(b); }
         if (j.ok && j.status === 'expired' && b.spot) { $('tb-wait').textContent = 'This request expired before the payment arrived. If you paid, we will sort it out with your trainer.'; return; }
-        if (j.ok && j.status === 'expired' && tries > 2) { $('tb-wait').textContent = 'The 30 minutes ran out. If you paid, your booking is still matched as long as the seat is free; otherwise we email you to pick a new date.'; }
+        if (j.ok && j.status === 'expired' && tries > 2) { $('tb-wait').textContent = 'The 30 minutes ran out. If you paid, your request is still matched as long as there is room that night; otherwise we email you to pick a new date.'; }
       });
     }, 5000);
   }
