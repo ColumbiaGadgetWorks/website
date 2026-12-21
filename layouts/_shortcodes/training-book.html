@@ -108,7 +108,7 @@
   </div>
 
   <div class="callout ok tb-panel" id="tb-done" hidden>
-    <p><strong>Request received.</strong> <span id="tb-done-text"></span> It is being reviewed for availability: a trainer confirms within a day, and you get an email as soon as one does. If nobody can make it, you choose a new date or your money back. Read the <a id="tb-wiki" rel="noopener">training guide</a> before you come.</p>
+    <p><strong>Request received.</strong> <span id="tb-done-text"></span> It is being reviewed for availability: a trainer confirms within a day, and you get an email as soon as one does. If nobody can make it, you choose a new date or your money back.<span id="tb-guide" hidden> Read the <a id="tb-wiki" rel="noopener">training guide</a> before you come.</span></p>
   </div>
   {{- end }}
 </div>
@@ -354,14 +354,14 @@
   // The tab does not cover the fee: top it up, or pay another way.
   function tabShort(j) {
     var e = $('tb-error');
-    e.textContent = 'Your member tab has ' + money(j.balance || 0) + ', and this training is ' + money(j.amount) + '. Add money to your tab first, or pick Venmo or Givebutter below. ';
+    e.textContent = 'Your member tab has ' + money(j.balance || 0) + ', and this training is ' + money(j.amount) + '. Add money to your tab first, or pick another way to pay below. ';
     if (state.topup) { var a = document.createElement('a'); a.href = state.topup; a.rel = 'noopener'; a.target = '_blank'; a.textContent = 'Add money to my tab'; e.appendChild(a); }
     e.hidden = false;
     e.scrollIntoView({ block: 'nearest' });
   }
   function requested(b) {
     var t = (catalog.tools || []).filter(function (x) { return x.name === b.tool; })[0];
-    if (t && t.wiki) $('tb-wiki').href = t.wiki;
+    if (t && t.wiki) { $('tb-wiki').href = t.wiki; $('tb-guide').hidden = false; }
     $('tb-done-text').textContent = b.tool + ', ' + b.when + (b.pay === 'tab' ? '. Paid ' + money(b.amount) + ' from your tab (' + money(b.balance || 0) + ' left).' : '.') + ' Request ' + b.ref + '.';
     history.replaceState(null, '', location.pathname);
     show('tb-done');
@@ -385,7 +385,7 @@
     $('tb-summary').textContent = b.tool + (b.trainer ? ' with ' + b.trainer : '') + ', ' + b.when + ' (' + b.zone + '). ' + (b.request ? 'Request ' : 'Booking ') + b.ref + '.';
     $('tb-pay-email').textContent = b.email;
     var t = (catalog.tools || []).filter(function (x) { return x.name === b.tool; })[0];
-    if (t && t.wiki) $('tb-wiki').href = t.wiki;
+    if (t && t.wiki) { $('tb-wiki').href = t.wiki; $('tb-guide').hidden = false; }
     $('tb-done-text').textContent = b.tool + (b.trainer ? ' with ' + b.trainer : '') + ', ' + b.when + '.';
     if (b.spot) {
       $('tb-summary').textContent = b.tool + ' training with ' + b.trainer + ' now (' + b.zone + '). Request ' + b.ref + '.';
