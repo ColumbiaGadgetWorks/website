@@ -377,6 +377,8 @@ const FORMS = {
   other: ['Other', 'Your comment for the secretary', true],
   notice: ['Send the notice to every voter?', 'A note for the record (optional)', false],
   open: ['Open voting now?', 'A note for the record (optional)', false],
+  // Open night: a trainer starts a training for someone who is there. One line.
+  start: ['Start a training now', 'The trainee\'s email', true, true],
 };
 
 export function handleApprovalInteraction(interaction, env, ctx) {
@@ -395,14 +397,14 @@ export function handleApprovalInteraction(interaction, env, ctx) {
   }
   // A button that wants a reason first opens a form; the form comes back as type 5.
   if (interaction.type === 3 && parts[3] === 'r') {
-    const [title, label, required] = FORMS[action] || ['Decide', 'Why?', false];
+    const [title, label, required, short] = FORMS[action] || ['Decide', 'Why?', false, false];
     return respond({
       type: 9,
       data: {
         custom_id: `apvr:${token}:${action}`,
         title,
         components: [{ type: 1, components: [{
-          type: 4, custom_id: 'reason', style: 2, label, required, max_length: 1000,
+          type: 4, custom_id: 'reason', style: short ? 1 : 2, label, required, max_length: short ? 200 : 1000,
           placeholder: required ? '' : 'Optional',
         }] }],
       },
