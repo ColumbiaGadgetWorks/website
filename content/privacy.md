@@ -47,7 +47,7 @@ Our bookkeeping system reads Columbia Gadget Works' own bank and card accounts t
 
 ## Donor privacy
 
-We do not sell, trade, or share our donors' names or contact information with anyone. Donor names are published only with the donor's permission.
+We do not sell, trade, or share our donors' names or contact information with anyone. A donor's full name is published only with the donor's permission. Our fundraising display and the public data behind it may show a donor's first name with the amount of the gift, unless the gift was made anonymously.
 
 ## Children
 
