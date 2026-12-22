@@ -114,16 +114,18 @@ const num = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Nu
 
 export function readTransaction(t) {
   const fieldText = (t.custom_fields || []).map((f) => (f && typeof f.value === 'string' ? f.value : ''));
+  const shown = String(t.giving_space?.name || '').trim().slice(0, 100) || null;
+  const askedAnonymous = [t.is_anonymous, t.anonymous, t.giving_space?.is_anonymous, t.giving_space?.anonymous].some(
+    (v) => v === true || v === 1 || v === '1' || v === 'true',
+  );
   return {
     id: String(t.id),
     status: lower(t.status) || '',
     // The gift itself: not ticket or item sales, not the fee a donor chose to cover.
     amount: num(t.donated) ?? num(t.amount) ?? 0,
-    // The name Givebutter shows publicly, which already honours "give anonymously".
-    donor: String(t.giving_space?.name || '').trim().slice(0, 100) || null,
-    anonymous: [t.is_anonymous, t.anonymous, t.giving_space?.is_anonymous, t.giving_space?.anonymous].some(
-      (v) => v === true || v === 1 || v === '1' || v === 'true',
-    ) || /^anonymous\b/i.test(String(t.giving_space?.name || '').trim()) || !String(t.giving_space?.name || '').trim(),
+    // The name Givebutter shows publicly, and never a name when the gift is flagged anonymous.
+    donor: askedAnonymous && !/^anonymous\b/i.test(shown || '') ? null : shown,
+    anonymous: askedAnonymous || !shown || /^anonymous\b/i.test(shown),
     ts: t.transacted_at || t.created_at || new Date().toISOString(),
     funds: [t.fund_code, t.fund_id, t.fund?.code, t.fund?.id].map(lower).filter(Boolean),
     campaigns: [t.campaign_code, t.campaign_id].map(lower).filter(Boolean),

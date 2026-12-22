@@ -1,11 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { announceName, announceable, readTransaction } from './fund-givebutter.js';
+import { publicDonor } from './fund.js';
 
 test('first name only, none when anonymous', () => {
   assert.equal(announceName({ donor: 'Jane Q. Public', anonymous: false }), 'Jane');
   assert.equal(announceName({ donor: 'Jane Public', anonymous: true }), null);
   assert.equal(announceName({ donor: null, anonymous: false }), null);
+});
+
+test('the public feed never shows a full name', () => {
+  assert.equal(publicDonor('Jane Q. Public'), 'Jane');
+  assert.equal(publicDonor('Anonymous'), 'Anonymous');
+  assert.equal(publicDonor(null), 'Anonymous');
+});
+
+test('a gift flagged anonymous is stored without its name', () => {
+  assert.equal(readTransaction({ id: 1, is_anonymous: true, giving_space: { name: 'Sam Lee' } }).donor, null);
+  assert.equal(readTransaction({ id: 2, giving_space: { name: 'Sam Lee' } }).donor, 'Sam Lee');
+  assert.equal(readTransaction({ id: 3, giving_space: { name: 'Anonymous' } }).donor, 'Anonymous');
 });
 
 test('readTransaction flags anonymous gifts', () => {

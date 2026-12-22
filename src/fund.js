@@ -5,7 +5,7 @@
 // GET /api/fund/campaigns.
 
 import { wallParts } from './ics.js';
-import { currentAnnouncement } from './fund-givebutter.js';
+import { announceName, currentAnnouncement } from './fund-givebutter.js';
 
 const CACHE_SECONDS = 15;
 
@@ -83,6 +83,12 @@ export async function handleFund(request, env, ctx) {
   return body;
 }
 
+// What the public feed and the kiosk call a donor: the first name only, never the
+// full name (the privacy page promises that), or Anonymous.
+export function publicDonor(donor) {
+  return announceName({ donor }) || 'Anonymous';
+}
+
 // Same JSON the fundbot bot served, so the page needs no change.
 async function fromD1(env) {
   const db = env.FUND_DB;
@@ -97,10 +103,10 @@ async function fromD1(env) {
   for (const r of rows) {
     const { raised, count } = await totals(db, r.guild_id, r.name);
     const recent = showDonors
-      ? (await recentDonations(db, r.guild_id, r.name, 6)).map((d) => ({ donor: d.donor || 'Anonymous', amount: d.amount }))
+      ? (await recentDonations(db, r.guild_id, r.name, 6)).map((d) => ({ donor: publicDonor(d.donor), amount: d.amount }))
       : [];
     const top = showDonors
-      ? (await topDonors(db, r.guild_id, r.name, 25)).map((d) => ({ donor: d.donor || 'Anonymous', amount: d.amount, gifts: d.gifts }))
+      ? (await topDonors(db, r.guild_id, r.name, 25)).map((d) => ({ donor: publicDonor(d.donor), amount: d.amount, gifts: d.gifts }))
       : [];
     campaigns.push({
       name: r.name,
