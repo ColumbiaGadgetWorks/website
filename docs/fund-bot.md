@@ -76,7 +76,7 @@ IP is hidden behind the proxy. `?kiosk=0` turns it off.
 Visitors give from their own phones by QR code rather than opening a payment
 page on a shared screen with no browser controls to get back.
 
-### Open GUI and Minimize are `kioskmgr://` links, not calls to localhost
+### Open GUI, Minimize and Blank screen are `kioskmgr://` links, not calls to localhost
 
 A web page cannot run a program on the terminal. The options were a link in a
 scheme the terminal registers, or a `fetch` to a local port in kiosk-manager.
@@ -86,6 +86,10 @@ page the kiosk loads could call. A link has none of that: kiosk-manager
 registers a handler for `kioskmgr://` and preloads Firefox's `handlers.json` so
 it opens without a prompt. Elsewhere the scheme is unknown, so the buttons are
 hidden.
+
+Blank screen (`kioskmgr://blank`) turns the panel off with the page still open;
+the next touch wakes it. That touch also reaches the page, so the page ignores
+it if it lands on Blank screen again.
 
 ### Two panels in one page, not two pages
 
