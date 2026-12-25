@@ -1,6 +1,6 @@
 {
-  "version": 5,
-  "generated": "2026-12-24T08:15:45Z",
+  "version": 6,
+  "generated": "2026-12-25T08:15:45Z",
   "timezone": "America/Chicago",
   "zones": [
     "Crafting",
@@ -176,10 +176,6 @@
     }
   ],
   "closed": [
-    {
-      "day": "2026-12-24",
-      "reason": "Cancelled: Open Hack Night (Christmas Eve)"
-    },
     {
       "day": "2026-12-31",
       "reason": "Cancelled: Open Hack Night (New Year's Eve)"
