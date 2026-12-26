@@ -33,6 +33,9 @@
   // Do not delete variables/secrets that were set in the dashboard on each deploy.
   "keep_vars": true,
   "vars": {
+    // "off" stops everything the Discord bot posts on its own (src/bot-messages.js).
+    // Turned off 2026-12-26 at Adam's request; only "on" again when Adam says so.
+    "DISCORD_BOT_MESSAGES": "off",
     // CALENDAR_ICS_URL is NOT here: it is a secret set in the dashboard (see
     // src/calendar.js). A var of the same name would clash with it on deploy.
     // Default donate link for new /fund campaigns and the /fund list button.

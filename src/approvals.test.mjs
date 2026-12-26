@@ -48,9 +48,9 @@ const waits = [];
 const ctx = { waitUntil: (p) => waits.push(p) };
 const settle = async () => { while (waits.length) await waits.shift(); };
 
-const notify = (body, key = KEY) => worker.fetch(new Request('https://columbiagadgetworks.org/api/discord/notify', {
+const notify = (body, key = KEY, extra = {}) => worker.fetch(new Request('https://columbiagadgetworks.org/api/discord/notify', {
   method: 'POST', headers: { 'content-type': 'application/json', 'x-onboarding-key': key }, body: JSON.stringify(body),
-}), env(), ctx);
+}), env(extra), ctx);
 
 const card = {
   title: 'Please decide: PR2612-0001 $30.00 from Woodworking', url: 'https://dolibarr.example.test/custom/onboarding/public/purchase.php?p=1',
@@ -62,6 +62,15 @@ function discordOk() {
   on('POST', /\/channels\/100000000000000001\/threads$/, () => [201, { id: '200000000000000001' }]);
   on('PUT', /\/thread-members\//, () => [204]);
   on('POST', /\/channels\/200000000000000001\/messages$/, () => [200, { id: '300000000000000001' }]);
+}
+
+// ---------- the off switch ----------
+
+for (const type of ['ask', 'alert', 'post']) {
+  reset();
+  discordOk();
+  const off = await notify(askBody({ type, people: [{ email: 'a@example.test', user_id: USER }], title: 'T', text: 'x' }), KEY, { DISCORD_BOT_MESSAGES: 'off' });
+  check(`messages off: ${type} is refused and nothing reaches Discord`, off.status === 503 && (await off.json()).error === 'messages-off' && calls.length === 0);
 }
 
 // ---------- notify: ask ----------

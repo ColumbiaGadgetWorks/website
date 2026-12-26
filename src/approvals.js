@@ -45,6 +45,7 @@
 // channel the same, and Create Public Threads.
 
 import { dolibarr } from './join.js';
+import { botMessagesOff } from './bot-messages.js';
 
 const API = 'https://discord.com/api/v10';
 const EPHEMERAL = 64;
@@ -68,6 +69,7 @@ function timingSafeEqual(a, b) {
 
 // One call to Discord as the bot. Body: an object (JSON) or a FormData.
 async function discord(env, method, path, body) {
+  if (method === 'POST' && botMessagesOff(env)) return { ok: false, status: 0, data: { message: 'bot messages are off' } };
   const headers = {
     authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
     'user-agent': 'columbiagadgetworks.org approvals (https://columbiagadgetworks.org, 1)',
@@ -113,6 +115,8 @@ export async function handleNotify(request, env) {
     return fail('invalid', 400);
   }
   if (!b || typeof b !== 'object') return fail('invalid', 400);
+  // Closing a question only edits its message, so it still runs while messages are off.
+  if (b.type !== 'close' && botMessagesOff(env)) return fail('messages-off', 503);
   if (b.type === 'ask') return ask(env, b);
   if (b.type === 'close') return close(env, b);
   if (b.type === 'alert') return alert(env, b);
