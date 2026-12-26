@@ -193,7 +193,8 @@
   .theme-toggle-icon { font-size: .875rem; line-height: 1; }
 
   /* kioskmgr:// only resolves on the terminal, so hide it everywhere else. */
-  .open-gui { display: none; }
+  .open-gui,
+  .blank-screen { display: none; }
 
   /* ---------- QR band: codes to scan beside the big panel switch ---------- */
 
@@ -290,9 +291,11 @@
   /* ---------- kiosk mode (?kiosk): the shop touchscreen ----------
      Links would open pages in a tab the kiosk cannot leave, so QR captions
      are plain labels there, and the terminal gains buttons that raise the
-     kiosk-manager window or minimise the page to reveal it. */
+     kiosk-manager window, minimise the page to reveal it, or blank the
+     screen until the next touch. */
 
-  :root[data-kiosk] .open-gui { display: inline-flex; }
+  :root[data-kiosk] .open-gui,
+  :root[data-kiosk] .blank-screen { display: inline-flex; }
   :root[data-kiosk] .qr-img img {
     width: min(200px, 26vw);
     height: min(200px, 26vw);
@@ -909,6 +912,7 @@
         <span class="theme-toggle-text">Dark</span>
       </button>
       <a class="side-btn open-gui" href="kioskmgr://show">Open GUI</a>
+      <a class="side-btn blank-screen" href="kioskmgr://blank">Blank screen</a>
     </div>
   </header>
 
@@ -953,6 +957,7 @@
         <span class="theme-toggle-text">Dark</span>
       </button>
       <a class="side-btn open-gui" href="kioskmgr://show">Open GUI</a>
+      <a class="side-btn blank-screen" href="kioskmgr://blank">Blank screen</a>
     </div>
   </header>
 
@@ -996,6 +1001,23 @@
 
 <script>
 const kiosk = document.documentElement.hasAttribute("data-kiosk");
+
+/* The touch that wakes a blanked screen also lands on the page. If it lands on
+   Blank screen again, drop it, or the screen would go straight back off. Taps
+   in the first 2 seconds are a double tap, not a wake. */
+if (kiosk) {
+  let blankedAt = 0;
+  const settled = () => Date.now() - blankedAt > 2000;
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".blank-screen")) {
+      if (settled()) blankedAt = 0;
+      return;
+    }
+    if (!blankedAt) { blankedAt = Date.now(); return; }
+    e.preventDefault();
+    if (settled()) blankedAt = 0;
+  }, true);
+}
 const body = document.getElementById("sheet-body");
 const tb = document.getElementById("titleblock");
 let rev = 0;
