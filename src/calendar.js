@@ -220,6 +220,12 @@ async function sha1(s) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// The shop's local date at an instant, YYYY-MM-DD.
+export function localDay(instant) {
+  const p = wallParts(instant, SITE_TZ);
+  return `${p.y}-${String(p.mo).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+}
+
 // The calendar's occurrences between two instants, for code outside a request
 // (the Discord events sync). Throws when the feed is missing or unreadable.
 export async function occurrences(env, windowStart, windowEnd) {
