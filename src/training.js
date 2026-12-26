@@ -40,7 +40,7 @@
 
 import { verifyTurnstile } from './turnstile.js';
 import { dolibarr, joinConfigured, USER_AGENT } from './join.js';
-import { occurrences } from './calendar.js';
+import { localDay, occurrences } from './calendar.js';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const SESSION_SECONDS = 2 * 3600;
@@ -411,12 +411,15 @@ async function up(env, now, out) {
 }
 
 // Days whose calendar has an "Open Hack Night cancelled" event, from today on.
+// Dolibarr reopens a day that is not in the list, so today's has to stay in it all
+// day: the search starts a day back, or the event would drop out as its hours pass.
 async function syncClosures(env, now) {
   if (!env.CALENDAR_ICS_URL) return 'closures: no calendar';
   const until = new Date(now.getTime() + 120 * 864e5);
   const days = [];
-  for (const e of await occurrences(env, now, until)) {
-    if (/open\s*hack\s*night/i.test(e.title) && /cancel/i.test(e.title)) days.push({ day: e.day, reason: e.title.slice(0, 200) });
+  const today = localDay(now);
+  for (const e of await occurrences(env, new Date(now.getTime() - 864e5), until)) {
+    if (e.day >= today && /open\s*hack\s*night/i.test(e.title) && /cancel/i.test(e.title)) days.push({ day: e.day, reason: e.title.slice(0, 200) });
   }
   const r = await dolibarr(env, 'closeddays', { days });
   return r.data?.ok ? `closures: ${days.length} closed day(s), ${r.data.moved || 0} booking(s) moved` : `closures: Dolibarr answered ${r.status}`;

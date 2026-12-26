@@ -52,3 +52,22 @@ test('retries every 5 minutes while down and reports the short outage', async ()
   const report = state.calls.find((c) => c.action === 'websitereport');
   assert.equal(report.body.minutes, 5);
 });
+
+test('a cancelled open night stays closed until midnight, not only until its hours pass', async () => {
+  const { env, state } = setup();
+  const answer = globalThis.fetch;
+  const event = (uid, start, end, title) => ['BEGIN:VEVENT', `UID:${uid}`, `DTSTART:${start}`, `DTEND:${end}`, `SUMMARY:${title}`, 'END:VEVENT'];
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0',
+    ...event('a', '20261225T000000Z', '20261225T020000Z', 'Cancelled: Open Hack Night (Christmas Eve)'),
+    ...event('b', '20270101T000000Z', '20270101T020000Z', "Cancelled: Open Hack Night (New Year's Eve)"),
+    'END:VCALENDAR', ''].join('\r\n');
+  globalThis.fetch = async (url, init) => (String(url) === 'https://cal.test/ics' ? new Response(ics) : answer(url, init));
+  env.CALENDAR_ICS_URL = 'https://cal.test/ics';
+  const sent = async (now) => {
+    await runTrainingSync(env, now);
+    return state.calls.filter((c) => c.action === 'closeddays').pop().body.days.map((d) => d.day);
+  };
+  // Dec 24 from 5 PM to 11 PM in Columbia (UTC-6), then just after midnight.
+  for (let h = 23; h <= 29; h++) assert.deepEqual(await sent(new Date(Date.UTC(2026, 11, 24, h, 1))), ['2026-12-24', '2026-12-31'], `at ${h} UTC`);
+  assert.deepEqual(await sent(new Date(Date.UTC(2026, 11, 25, 6, 1))), ['2026-12-31']);
+});
