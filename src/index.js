@@ -6,6 +6,7 @@ import { handleCalendar, handleCalendarFeed } from './calendar.js';
 import { handleFund } from './fund.js';
 import { handleDiscord, discordPublicKey, runSync } from './fund-discord.js';
 import { handleNotify } from './approvals.js';
+import { botMessagesOff } from './bot-messages.js';
 import { givebutterConfigured, givebutterLive } from './fund-givebutter.js';
 import { handleJoin, handleGivebutterWebhook, joinConfigured } from './join.js';
 import { handleTraining, handleTrainingLink, runTrainingSync } from './training.js';
@@ -97,6 +98,7 @@ export default {
           DISCORD_PUBLIC_KEY: Boolean(env.DISCORD_PUBLIC_KEY),
           DISCORD_PUBLIC_KEY_VALID: Boolean(discordPublicKey(env)),
           DISCORD_BOT_TOKEN: Boolean(env.DISCORD_BOT_TOKEN),
+          DISCORD_BOT_MESSAGES_ON: !botMessagesOff(env),
           SUBSCRIBERS: Boolean(env.SUBSCRIBERS),
           SUBSCRIBERS_EXPORT_TOKEN: Boolean(env.SUBSCRIBERS_EXPORT_TOKEN),
           DISCORD_SIGNUP_WEBHOOK_URL: Boolean(env.DISCORD_SIGNUP_WEBHOOK_URL),

@@ -15,6 +15,7 @@
 //   FUND_LOG_CHANNEL_ID  optional channel id; the Givebutter sync posts what it
 //                        counted and what needs review there
 
+import { botMessagesOff } from './bot-messages.js';
 import { getCampaign, totals, recentDonations } from './fund.js';
 import { isApprovalInteraction, handleApprovalInteraction } from './approvals.js';
 import {
@@ -293,6 +294,7 @@ function validLink(url) {
 // ---------- the pinned live board ----------
 
 async function discordApi(env, method, path, body) {
+  if (method === 'POST' && botMessagesOff(env)) return new Response(null, { status: 503 });
   return fetch(API + path, {
     method,
     headers: {
