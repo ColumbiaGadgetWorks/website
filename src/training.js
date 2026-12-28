@@ -13,20 +13,19 @@
 //
 // Routes:
 //   GET  /api/training/catalog        the copy above
-//   GET  /api/training/slots?tool=ID  open trainer times, the old way (asks Dolibarr; a minute of edge cache)
-//   GET  /api/training/dates?tool=ID  open training nights to request (Thursdays; same cache)
+//   GET  /api/training/dates?tool=ID  open training nights to request (Thursdays; a minute of edge cache)
 //   POST /api/training/trainee        {email, cf-turnstile-response} -> member/non-member/new,
 //                                     what is left to sign, and a session for the next calls
 //   POST /api/training/new            {session, firstname, lastname, discord, notify_*}
 //   POST /api/training/signlink       {session}  emails the signing link
-//   POST /api/training/book           {session, tool, slot, start, pay} -> ref, key, amount
-//                                     slot 0: a request for a training night, paid by
-//                                     pay = tab, venmo or givebutter
+//   POST /api/training/book           {session, tool, start, pay} -> ref, key, amount: a request for
+//                                     a training night, paid by pay = tab, venmo or givebutter
 //   POST /api/training/status         {ref, key}  has the payment arrived
 //   POST /api/training/trainer        {email, cf-turnstile-response}  "I'm a trainer: train someone
 //                                     now": Dolibarr emails a trainer their link (same answer for anyone)
 //   POST /api/training/spot           {ref, key}  an on-the-spot request the trainee said yes to:
 //                                     what is left to sign, and what to pay
+//   POST /api/training/spottab        {ref, key}  pay it from the member tab
 //   POST /api/training/spotnew        {ref, key, firstname, lastname, …}  its trainee is new to us
 //   POST /api/training/notify         {email, cf-turnstile-response}  "tell me when booking is back"
 //   POST /api/training/lookup         {email, cf-turnstile-response}  masked email and name, tools
@@ -128,8 +127,7 @@ export async function handleTraining(request, env, ctx, pathname) {
     return data ? handleLookup(request, env, data, ipOf(request)) : fail('invalid', 400);
   }
   if (!joinConfigured(env)) return fail('config', 503);
-  if (route === 'slots') return handleSlots(request, env, ctx);
-  if (route === 'dates') return handleSlots(request, env, ctx, 'dates');
+  if (route === 'dates') return handleDates(request, env, ctx);
   if (route === 'class' && request.method === 'GET') {
     const code = str(new URL(request.url).searchParams.get('c'), 20);
     if (!code) return fail('closed', 404);
@@ -167,7 +165,7 @@ export async function handleTraining(request, env, ctx, pathname) {
       return relay(await dolibarr(env, 'signlink', { email }));
     }
     const pay = ['tab', 'venmo', 'givebutter'].includes(data.pay) ? data.pay : 'givebutter';
-    return relay(await dolibarr(env, 'book', { email, ip, tool: str(data.tool, 64), slot: Number(data.slot) || 0, start: str(data.start, 40), pay }));
+    return relay(await dolibarr(env, 'book', { email, ip, tool: str(data.tool, 64), slot: 0, start: str(data.start, 40), pay }));
   }
   if (route === 'status') return relay(await dolibarr(env, 'bookingstatus', { ref: str(data.ref, 20), key: str(data.key, 64) }));
   if (route === 'trainer') {
@@ -179,6 +177,7 @@ export async function handleTraining(request, env, ctx, pathname) {
     return relay(await dolibarr(env, 'spotstart', { email }));
   }
   if (route === 'spot') return relay(await dolibarr(env, 'spotinfo', { ref: str(data.ref, 20), key: str(data.key, 64) }));
+  if (route === 'spottab') return relay(await dolibarr(env, 'spottab', { ref: str(data.ref, 20), key: str(data.key, 64) }));
   if (route === 'spotnew') {
     return relay(await dolibarr(env, 'spotnew', {
       ref: str(data.ref, 20), key: str(data.key, 64), ip,
@@ -213,13 +212,13 @@ export async function handleTraining(request, env, ctx, pathname) {
   return new Response('Not found', { status: 404 });
 }
 
-async function handleSlots(request, env, ctx, action = 'slots') {
+async function handleDates(request, env, ctx) {
   const tool = str(new URL(request.url).searchParams.get('tool'), 64);
-  const cacheKey = new Request(`https://training.internal/${action}?tool=${encodeURIComponent(tool)}`);
+  const cacheKey = new Request(`https://training.internal/dates?tool=${encodeURIComponent(tool)}`);
   const cache = caches.default;
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
-  const r = await dolibarr(env, action, { tool });
+  const r = await dolibarr(env, 'dates', { tool });
   if (isDown(r)) return fail('unavailable', 503);
   const res = json(r.data, r.status, r.data?.ok ? 'public, max-age=60' : 'no-store');
   if (r.data?.ok) ctx.waitUntil(cache.put(cacheKey, res.clone()));
@@ -410,17 +409,37 @@ async function up(env, now, out) {
   }
 }
 
-// Days whose calendar has an "Open Hack Night cancelled" event, from today on.
+// The days from today on with no open night, so no training: an event says Open Hack
+// Night is cancelled or the shop is closed, or a training night (weekday, 1 Monday to
+// 7 Sunday) has no Open Hack Night on it because someone deleted it. A missing night
+// only counts up to the last one listed, and never when many are missing at once:
+// that is a calendar problem, and closing a day cancels its bookings.
+export function closedNights(events, today, weekday) {
+  const closed = new Map();
+  const open = new Set();
+  for (const e of events) {
+    if (e.day < today) continue;
+    const night = /open\s*hack\s*night/i.test(e.title);
+    if ((night && /cancel|closed|\bno\s+open\s*hack/i.test(e.title)) || /\b(shop|space|cgw|gadget\s*works)\b.*\bclosed\b/i.test(e.title)) closed.set(e.day, e.title.slice(0, 200));
+    else if (night) open.add(e.day);
+  }
+  const last = [...open].sort().pop() || '';
+  const missing = [];
+  for (let t = Date.parse(`${today}T12:00:00Z`); last && t <= Date.parse(`${last}T12:00:00Z`); t += 864e5) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    if ((new Date(t).getUTCDay() || 7) === weekday && !open.has(day) && !closed.has(day)) missing.push(day);
+  }
+  if (missing.length <= 3) for (const day of missing) closed.set(day, 'No Open Hack Night on the shop calendar');
+  return [...closed].sort().map(([day, reason]) => ({ day, reason }));
+}
+
 // Dolibarr reopens a day that is not in the list, so today's has to stay in it all
 // day: the search starts a day back, or the event would drop out as its hours pass.
 async function syncClosures(env, now) {
   if (!env.CALENDAR_ICS_URL) return 'closures: no calendar';
   const until = new Date(now.getTime() + 120 * 864e5);
-  const days = [];
-  const today = localDay(now);
-  for (const e of await occurrences(env, new Date(now.getTime() - 864e5), until)) {
-    if (e.day >= today && /open\s*hack\s*night/i.test(e.title) && /cancel/i.test(e.title)) days.push({ day: e.day, reason: e.title.slice(0, 200) });
-  }
+  const saved = env.SUBSCRIBERS ? await env.SUBSCRIBERS.get(CATALOG_KEY, { type: 'json' }) : null;
+  const days = closedNights(await occurrences(env, new Date(now.getTime() - 864e5), until), localDay(now), Number(saved?.night?.weekday) || 4);
   const r = await dolibarr(env, 'closeddays', { days });
   return r.data?.ok ? `closures: ${days.length} closed day(s), ${r.data.moved || 0} booking(s) moved` : `closures: Dolibarr answered ${r.status}`;
 }

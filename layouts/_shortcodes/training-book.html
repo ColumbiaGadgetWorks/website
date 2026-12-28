@@ -83,7 +83,7 @@
     <fieldset class="tb-slots"><legend>Training night</legend><div id="tb-slots"><p class="muted">Loading the open nights…</p></div></fieldset>
     <fieldset class="tb-slots"><legend>How to pay</legend><div id="tb-paywith"></div></fieldset>
     <div class="tb-terms">
-      <p><strong>Before you ask:</strong> you pay now, at exactly the price shown. If no trainer confirms within a day, or the night is cancelled, you choose a new date or your money back. You can cancel or change the date any time before the night with the link in your email. If you miss your training, you can pick one new date at no charge, but the fee is not refunded.</p>
+      <p><strong>Before you ask:</strong> you pay now, at exactly the price shown. If no trainer confirms by three days before the night (or within a day, if it is sooner than that), or the night is cancelled, you choose a new date or your money back. You can cancel or change the date any time before the night with the link in your email. If you miss your training, you can pick one new date at no charge, but the fee is not refunded.</p>
       <label class="join-check"><input type="checkbox" id="tb-agree" required> I agree</label>
     </div>
     <button class="btn btn-primary" type="submit" id="tb-book">Request and pay</button>
@@ -94,6 +94,7 @@
     <p class="tb-summary" id="tb-summary"></p>
     <p><strong>Use this email at checkout: <span id="tb-pay-email"></span></strong> That is how we match your payment to your booking. <span id="tb-hold">Your place is held for 30 minutes.</span></p>
     <div class="callout warn"><p><strong>Do not change the amount on the next page.</strong> Pay exactly <span id="tb-amount-again"></span>, once (not monthly). A different amount cannot be matched to your booking, so your payment might not go through and your seat would not be confirmed.</p></div>
+    <p id="tb-spot-tab" hidden><button class="btn btn-primary" type="button">Pay from my member tab</button></p>
     <div class="gb-embed" id="tb-widget"></div>
     <p id="tb-link" hidden><a class="btn btn-primary btn-lg" rel="noopener" target="_blank">Pay on Givebutter</a></p>
     <p class="muted small" id="tb-wait">Waiting for the payment. This page updates on its own; you will also get a confirmation email.</p>
@@ -108,7 +109,7 @@
   </div>
 
   <div class="callout ok tb-panel" id="tb-done" hidden>
-    <p><strong>Request received.</strong> <span id="tb-done-text"></span> It is being reviewed for availability: a trainer confirms within a day, and you get an email as soon as one does. If nobody can make it, you choose a new date or your money back.<span id="tb-guide" hidden> Read the <a id="tb-wiki" rel="noopener">training guide</a> before you come.</span></p>
+    <p><strong>Request received.</strong> <span id="tb-done-text"></span> It is being reviewed for availability: you get an email as soon as a trainer confirms, at the latest three days before the night (or within a day, if it is sooner than that). If nobody can make it, you choose a new date or your money back.<span id="tb-guide" hidden> Read the <a id="tb-wiki" rel="noopener">training guide</a> before you come.</span></p>
   </div>
   {{- end }}
 </div>
@@ -140,6 +141,7 @@
     full: 'That night just filled up. Pick another.',
     already: 'You already have a request or booking for this tool. Check your email for its links.',
     trained: 'You are already trained on this tool.',
+    clash: 'You already have another training that night. Pick another night.',
     age: 'This tool needs an older trainee. Ask us if you think that is wrong.',
     tab_member: 'Only members can pay from a member tab. Pick Venmo or Givebutter.',
     paperwork: 'Something still needs signing. Type your email again.',
@@ -391,6 +393,22 @@
     if (b.spot) {
       $('tb-summary').textContent = b.tool + ' training with ' + b.trainer + ' now (' + b.zone + '). Request ' + b.ref + '.';
       $('tb-hold').textContent = 'This request expires at ' + b.expires_label + ', 4 hours after your trainer sent it.';
+    }
+    var tabBox = $('tb-spot-tab');
+    tabBox.hidden = !(b.spot && b.tab >= b.amount);
+    if (!tabBox.hidden) {
+      var tabBtn = tabBox.querySelector('button');
+      tabBtn.textContent = 'Pay ' + money(b.amount) + ' from my member tab (' + money(b.tab) + ' on it)';
+      tabBtn.onclick = function () {
+        clearError();
+        tabBtn.disabled = true;
+        call('spottab', state.spot).then(function (j) {
+          tabBtn.disabled = false;
+          if (j.ok && j.status === 'paid') { clearInterval(timer); return spotDone(j); }
+          if (j.error === 'tab_short') return tabShort(j);
+          error(j.error);
+        });
+      };
     }
     show('tb-pay');
     // Givebutter fills in the amount, name and email from the page address.
