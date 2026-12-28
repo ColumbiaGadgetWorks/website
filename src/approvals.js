@@ -116,6 +116,8 @@ export async function handleNotify(request, env) {
   }
   if (!b || typeof b !== 'object') return fail('invalid', 400);
   // Closing a question only edits its message, so it still runs while messages are off.
+  // So does a question to a training tester (Dolibarr marks only those, in its training test mode).
+  if (b.type === 'ask' && b.test === true) env = { ...env, DISCORD_BOT_MESSAGES: 'on' };
   if (b.type !== 'close' && botMessagesOff(env)) return fail('messages-off', 503);
   if (b.type === 'ask') return ask(env, b);
   if (b.type === 'close') return close(env, b);
