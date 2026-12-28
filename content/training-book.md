@@ -6,7 +6,7 @@ url: /training/book/
 aliases: [/training/pay/]
 ---
 
-Some tools need a short training before you use them on your own. Request it here: we check whether you are a member (members pay half), make sure your waiver is on file, then you pick a Thursday training night and pay. A trainer confirms within a day. First time at the shop? Your trainer gives you the free shop orientation first.
+Some tools need a short training before you use them on your own. Request it here: we check whether you are a member (members pay half), make sure your waiver is on file, then you pick a Thursday training night and pay. You get an email as soon as a trainer confirms. First time at the shop? Your trainer gives you the free shop orientation first.
 
 {{< training-book >}}
 

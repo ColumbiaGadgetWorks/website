@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runTrainingSync } from './training.js';
+import { closedNights, runTrainingSync } from './training.js';
 
 // KV stand-in with the calls the sync uses.
 function fakeKv() {
@@ -51,6 +51,19 @@ test('retries every 5 minutes while down and reports the short outage', async ()
   assert.equal(kv.m.has('training:down-since'), false);
   const report = state.calls.find((c) => c.action === 'websitereport');
   assert.equal(report.body.minutes, 5);
+});
+
+test('no open night: cancelled, the shop closed, or deleted from the calendar', () => {
+  const on = (day, title = 'Open Hack Night') => ({ day, title });
+  const thursdays = ['2026-12-17', '2026-12-24', '2026-12-31', '2027-01-07', '2027-01-14', '2027-01-21', '2027-01-28'];
+  const days = (events) => closedNights(events, '2026-12-15', 4).map((d) => d.day);
+  assert.deepEqual(days(thursdays.map((d) => on(d))), []);
+  assert.deepEqual(days([on('2026-12-17', 'CANCELLED: Open Hack Night'), ...thursdays.slice(1).map((d) => on(d))]), ['2026-12-17']);
+  assert.deepEqual(days([...thursdays.map((d) => on(d)), on('2026-12-24', 'Shop closed for Christmas')]), ['2026-12-24']);
+  assert.deepEqual(days(thursdays.filter((d) => d !== '2026-12-31').map((d) => on(d))), ['2026-12-31'], 'deleted');
+  assert.deepEqual(days([]), [], 'an empty calendar closes nothing');
+  assert.deepEqual(days([on('2027-01-28')]), [], 'nor does one with most nights missing');
+  assert.deepEqual(days([on('2026-12-17'), on('2026-12-19', 'Welding class (closed group)')]), [], 'other events do not count');
 });
 
 test('a cancelled open night stays closed until midnight, not only until its hours pass', async () => {
