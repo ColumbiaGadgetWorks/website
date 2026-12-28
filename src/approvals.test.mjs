@@ -73,6 +73,13 @@ for (const type of ['ask', 'alert', 'post']) {
   check(`messages off: ${type} is refused and nothing reaches Discord`, off.status === 503 && (await off.json()).error === 'messages-off' && calls.length === 0);
 }
 
+for (const [type, test, status] of [['ask', true, 200], ['ask', 'yes', 503], ['alert', true, 503], ['post', true, 503]]) {
+  reset();
+  discordOk();
+  const res = await notify(askBody({ type, test, people: [{ email: 'a@example.test', user_id: USER }], title: 'T', text: 'x' }), KEY, { DISCORD_BOT_MESSAGES: 'off' });
+  check(`messages off: ${type} with test ${test} -> ${status}`, res.status === status && (status === 200) === (calls.length > 0));
+}
+
 // ---------- notify: ask ----------
 
 reset();
