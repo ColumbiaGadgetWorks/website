@@ -8,9 +8,9 @@ imageAlt: "The electronics bench: pegboard with magnifier visors and solder, a H
 training: false
 openHackNight: true
 specs:
-  - { label: Soldering, value: Hakko FX-888D stations, hot-air rework, reflow }
-  - { label: Test gear, value: Oscilloscope, bench power supplies, multimeters, function generator }
-  - { label: Also, value: PanaVise holders, magnifiers, component stock, breadboards, Arduino and Raspberry Pi }
+  - { label: Soldering, value: "Hakko FX-888D stations, hot-air rework, reflow" }
+  - { label: Test gear, value: "Oscilloscope, bench power supplies, multimeters, function generator" }
+  - { label: Also, value: "PanaVise holders, magnifiers, component stock, breadboards, Arduino and Raspberry Pi" }
   - { label: Zone, value: Electronics }
 ---
 

@@ -10,9 +10,9 @@ trainingTool: 3d-printers
 openHackNight: true
 wiki: https://wiki.comogadget.casa/index.php/3D_printers
 specs:
-  - { label: Printers, value: Bambu Lab X1 Carbon (enclosed), Bambu Lab A1 (open) }
+  - { label: Printers, value: "Bambu Lab X1 Carbon (enclosed), Bambu Lab A1 (open)" }
   - { label: Build volume, value: 256 × 256 × 256 mm each }
-  - { label: Materials, value: PLA, PETG, TPU, ABS, ASA }
+  - { label: Materials, value: "PLA, PETG, TPU, ABS, ASA" }
   - { label: Software, value: Bambu Studio on the shop PC }
   - { label: Zone, value: Digital fabrication }
 ---

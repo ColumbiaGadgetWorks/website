@@ -6,12 +6,13 @@ weight: 40
 image: metalworking-class.jpg
 imageAlt: An instructor demonstrating the vertical milling machine to members during a class
 training: true
+trainingTool: [mill, lathe, welding]
 openHackNight: true
 specs:
   - { label: Mill, value: Bridgeport vertical knee mill }
   - { label: Lathe, value: Clausing engine lathe }
-  - { label: Welding, value: MIG, TIG, and stick }
-  - { label: Also, value: Drill press, bandsaw, chop saw, bench grinders, belt sander, hand tools }
+  - { label: Welding, value: "MIG, TIG, and stick" }
+  - { label: Also, value: "Drill press, bandsaw, chop saw, bench grinders, belt sander, hand tools" }
   - { label: Zone, value: Metalworking }
 ---
 
@@ -23,7 +24,7 @@ The metal shop is where the heavy iron lives. A Bridgeport vertical milling mach
 
 ## Training
 
-Every machine in the metal shop requires training before solo use. The mill and lathe can seriously hurt an untrained operator, and they're also the machines most easily damaged by a bad cut. Training is one-on-one with the zone lead or a qualified member and typically covers:
+Every machine in the metal shop requires training before solo use. The mill and lathe can seriously hurt an untrained operator, and they're also the machines most easily damaged by a bad cut. Each one has its own training, for one or two people at a time: book the [mill](/training/book/?tool=mill), the [lathe](/training/book/?tool=lathe) or [welding](/training/book/?tool=welding). It typically covers:
 
 - **Mill:** tramming, workholding in the vise, edge-finding, reading the DRO, speeds and feeds, climb vs. conventional cuts.
 - **Lathe:** chucking, tool setup and height, facing, turning, drilling, parting, and threading.

@@ -6,11 +6,12 @@ weight: 50
 image: metal-casting-parts.jpg
 imageAlt: Small cast brass pieces including a Star Trek insignia lying on a white surface
 training: true
+trainingTool: metal-melting
 openHackNight: false
 specs:
   - { label: Method, value: Plaster investment casting from 3D-printed patterns }
-  - { label: Metals, value: Aluminum, aluminum bronze, brass, copper, sterling silver }
-  - { label: Equipment, value: Propane furnace, crucibles, burnout kiln, flasks, safety gear }
+  - { label: Metals, value: "Aluminum, aluminum bronze, brass, copper, sterling silver" }
+  - { label: Equipment, value: "Propane furnace, crucibles, burnout kiln, flasks, safety gear" }
   - { label: Zone, value: Casting }
 ---
 
@@ -26,7 +27,7 @@ The process, roughly:
 
 ## Training and classes
 
-Because it involves molten metal, casting is only done with a trained member present. The good news: we teach it regularly as a free class. Our first metal casting class in February 2026 filled up fast, and we'll run it again. See [classes](/calendar/#classes) and the [recap](/news/metal-casting-class-recap/).
+Because it involves molten metal, casting is only done with a trained member present. To run the melting furnace yourself, [book a furnace training](/training/book/?tool=metal-melting). To try casting first, look out for our free class. Our first metal casting class in February 2026 filled up fast, and we'll run it again. See [classes](/calendar/#classes) and the [recap](/news/metal-casting-class-recap/).
 
 ## Safety
 

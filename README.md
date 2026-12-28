@@ -175,8 +175,9 @@ workflow (`.github/workflows/training-snapshot.yml`) copies it into
 with current prices and git keeps a dated history. Do not edit that file by hand.
 
 **Tool pages.** A tool that needs training has `training: true` and
-`trainingTool: <id>` (the id on the Dolibarr tool form) in its front matter.
-The page then shows the price, the trainers' times and a Book training button.
+`trainingTool: <id>` (the id on the Dolibarr tool form) in its front matter, or a
+list for a page with several: `[mill, lathe, welding]`. The page then shows the
+price, the youngest age and a Book training button for each.
 
 **`/training/book/`** (`layouts/_shortcodes/training-book.html`):
 
