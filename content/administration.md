@@ -34,7 +34,7 @@ Nobody approves their own request. You get an email when it is approved, or turn
 ## Trainings
 
 - **[What am I trained on?](/training/)**: type your email to see the tools you are signed off on.
-- **[Book a training](/training/book/)**: pick the tool and a Thursday open night, and pay. A trainer confirms within a day; if nobody can make it, you choose a new date or your money back. Members pay half.
+- **[Book a training](/training/book/)**: pick the tool and a Thursday open night, and pay. You hear by three days before the night at the latest (within a day if you ask later than that); if no trainer can make it, you choose a new date or your money back. Members pay half.
 - **Trainers: train someone now.** On [Book a training](/training/book/), press **I'm a trainer: train someone now** and type your own email. You get a link (good for 2 hours) where you pick the tool and type the trainee's email. They confirm, sign the waiver and pay; then you record the training from your email. An unpaid request expires after 4 hours.
 - **[Class sign-in](/training/class/)**: at a group class, scan the trainer's QR code or type the class code.
 
