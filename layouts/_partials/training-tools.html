@@ -1,0 +1,9 @@
+{{- /* The training catalog's entries for a page's trainingTool: one id or a list of ids.
+       Usage: partial "training-tools.html" .Params.trainingTool */ -}}
+{{- $out := slice -}}
+{{- with . -}}
+  {{- $ids := . -}}
+  {{- if not (reflect.IsSlice $ids) -}}{{- $ids = slice $ids -}}{{- end -}}
+  {{- range $ids -}}{{- with partial "training-tool.html" . -}}{{- $out = $out | append . -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- return $out -}}

@@ -6,6 +6,7 @@ weight: 10
 image: laser-cutter.webp
 imageAlt: "The laser cutter with its lid raised, engraved wooden panels resting on the honeycomb bed"
 training: true
+trainingTool: laser-cutter
 openHackNight: true
 wiki: https://wiki.comogadget.casa/index.php/Laser_Cutter
 specs:
@@ -28,7 +29,7 @@ The laser cutter is the most popular machine in the shop, and the one that bring
 
 ## Training
 
-Training is required and takes about an hour. It covers focusing, material settings in LightBurn, the exhaust and air-assist, and the fire rules: never leave the machine running unattended, keep the extinguisher within reach, and don't open the lid while it's firing. After sign-off you can book the laser any time the shop is open to you.
+Training is required and takes about an hour. It covers focusing, material settings in LightBurn, the exhaust and air-assist, and the fire rules: never leave the machine running unattended, keep the extinguisher within reach, and don't open the lid while it's firing. [Book a laser training](/training/book/?tool=laser-cutter) to pick a night and pay online.
 
 ## Design software
 

@@ -6,11 +6,12 @@ weight: 70
 image: woodshop.jpg
 imageAlt: "Woodshop workbench with a vise and clamps; a miter saw, drill press, and bench grinder along the wall behind it"
 training: true
+trainingTool: table-saw
 openHackNight: true
 specs:
-  - { label: Saws, value: Table saw, miter saw, band saw, jigsaws }
-  - { label: Surfacing, value: Planer, belt and orbital sanders }
-  - { label: Also, value: Router table, drill press, clamps, hand tools, dust collection }
+  - { label: Saws, value: "Table saw, miter saw, band saw, jigsaws" }
+  - { label: Surfacing, value: "Planer, belt and orbital sanders" }
+  - { label: Also, value: "Router table, drill press, clamps, hand tools, dust collection" }
   - { label: Zone, value: Woodworking }
 ---
 
@@ -20,7 +21,7 @@ The woodshop covers the basics well: a table saw for ripping and crosscutting sh
 
 ## Training
 
-The **table saw** requires training before solo use; it's the tool that causes the most injuries in any shop. Training covers blade guards and riving knife, push sticks, fence and miter gauge setup, and kickback avoidance. The miter saw, band saw, planer, and router table are covered in a general woodshop orientation. Hand tools, sanders, and the drill press are available to anyone after a quick walkthrough.
+The **table saw** requires training before solo use; it's the tool that causes the most injuries in any shop. Training covers blade guards and riving knife, push sticks, fence and miter gauge setup, and kickback avoidance. [Book a table saw training](/training/book/?tool=table-saw) to pick a night and pay online. The miter saw, band saw, planer, and router table are covered in a general woodshop orientation. Hand tools, sanders, and the drill press are available to anyone after a quick walkthrough.
 
 ## Shop rules
 

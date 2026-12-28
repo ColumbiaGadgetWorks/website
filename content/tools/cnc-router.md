@@ -6,6 +6,7 @@ weight: 20
 image: cnc-router.jpg
 imageAlt: "The Shapeoko 4 CNC router cutting a rectangle in plywood held down with green clamps, dust boot attached to the trim router"
 training: true
+trainingTool: cnc-router
 openHackNight: true
 wiki: https://wiki.comogadget.casa/index.php/CNC_Router
 specs:
@@ -13,7 +14,7 @@ specs:
   - { label: Work area, value: "33 × 17.5 in, 4 in Z (approx.)" }
   - { label: Spindle, value: Makita RT0701C trim router with dust boot }
   - { label: Control, value: Carbide Motion }
-  - { label: CAM, value: Carbide Create, FreeCAD, Fusion 360 }
+  - { label: CAM, value: "Carbide Create, FreeCAD, Fusion 360" }
   - { label: Zone, value: Digital fabrication }
 ---
 
@@ -30,4 +31,4 @@ The CNC router turns a drawing on a computer into a carved part. A spinning cutt
 
 ## Training
 
-Training is required before solo use. It covers workholding, choosing cutters and feeds, homing and zeroing, and what to do when something goes wrong (hit the stop, then ask). Expect about an hour, plus a first supervised job. Eye protection is mandatory in the CNC area, and long hair, loose sleeves, and gloves must be secured or removed before the spindle starts.
+Training is required before solo use. It covers workholding, choosing cutters and feeds, homing and zeroing, and what to do when something goes wrong (hit the stop, then ask). Expect about an hour, plus a first supervised job. Eye protection is mandatory in the CNC area, and long hair, loose sleeves, and gloves must be secured or removed before the spindle starts. [Book a CNC training](/training/book/?tool=cnc-router) to pick a night and pay online.
