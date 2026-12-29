@@ -109,6 +109,10 @@ function startOfCurrentMonth() {
 // plain event, so recurrence rules and exceptions are already resolved.
 const FEED_MONTHS_BACK = 1;
 const FEED_MONTHS_AHEAD = 12;
+// The feed asks apps to look every 6 hours, so an hour-old copy loses nothing,
+// and some apps ask every few minutes. Building it is the most CPU any request
+// here uses.
+const FEED_CACHE_SECONDS = 3600;
 
 export async function handleCalendarFeed(request, env, ctx) {
   const icsUrl = env.CALENDAR_ICS_URL;
@@ -146,7 +150,7 @@ export async function handleCalendarFeed(request, env, ctx) {
     headers: {
       'content-type': 'text/calendar; charset=utf-8',
       'content-disposition': 'inline; filename="columbia-gadget-works.ics"',
-      'cache-control': `public, max-age=${CACHE_SECONDS}`,
+      'cache-control': `public, max-age=${FEED_CACHE_SECONDS}`,
       'access-control-allow-origin': '*',
       'x-robots-tag': 'noindex',
     },
@@ -170,10 +174,11 @@ export async function toICS(events, host) {
     'REFRESH-INTERVAL;VALUE=DURATION:PT6H',
     'X-PUBLISHED-TTL:PT6H',
   ];
-  for (const e of events) {
-    // The source UID is not passed through, so derive a stable one from the
-    // occurrence. Editing an event's title makes apps see it as replaced.
-    const uid = `${await sha1(`${e.start}|${e.title}`)}@${host}`;
+  // The source UID is not passed through, so derive a stable one from the
+  // occurrence. Editing an event's title makes apps see it as replaced.
+  const uids = await Promise.all(events.map((e) => sha1(`${e.start}|${e.title}`)));
+  for (const [i, e] of events.entries()) {
+    const uid = `${uids[i]}@${host}`;
     out.push('BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${stamp}`);
     if (e.allDay) {
       out.push(`DTSTART;VALUE=DATE:${e.start.slice(0, 10).replace(/-/g, '')}`);
@@ -201,8 +206,15 @@ function icsText(s) {
 
 // RFC 5545 lines are at most 75 octets; longer ones continue on lines that
 // start with a space. Split on characters, never inside a multi-byte one.
+const enc = new TextEncoder();
 function fold(line) {
-  const enc = new TextEncoder();
+  // Nearly every line is plain ASCII, one octet per character: no encoding needed.
+  if (/^[\x00-\x7f]*$/.test(line)) {
+    if (line.length <= 75) return line;
+    const cut = [line.slice(0, 75)];
+    for (let i = 75; i < line.length; i += 74) cut.push(line.slice(i, i + 74));
+    return cut.join('\r\n ');
+  }
   if (enc.encode(line).length <= 75) return line;
   const parts = [];
   let cur = '', bytes = 0, limit = 75;
@@ -216,8 +228,10 @@ function fold(line) {
 }
 
 async function sha1(s) {
-  const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s));
-  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const buf = await crypto.subtle.digest('SHA-1', enc.encode(s));
+  let hex = '';
+  for (const b of new Uint8Array(buf)) hex += (b < 16 ? '0' : '') + b.toString(16);
+  return hex;
 }
 
 // The shop's local date at an instant, YYYY-MM-DD.

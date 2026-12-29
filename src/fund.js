@@ -5,9 +5,12 @@
 // GET /api/fund/campaigns.
 
 import { wallParts } from './ics.js';
-import { announceName, currentAnnouncement } from './fund-givebutter.js';
+import { announceName, ensureGivebutterSchema, readAnnouncement } from './fund-givebutter.js';
 
-const CACHE_SECONDS = 15;
+// Longer than the kiosk's 30 s between polls, so every second poll costs nothing.
+const CACHE_SECONDS = 45;
+const RECENT_GIFTS = 6;
+const TOP_DONORS = 25;
 
 // ---------- queries shared with the Discord commands ----------
 
@@ -24,32 +27,6 @@ export async function totals(db, guildId, name) {
     .bind(guildId, name)
     .first();
   return { raised: row.raised, count: row.count };
-}
-
-// Biggest givers first: one row per named donor (their gifts added up), while each
-// anonymous gift stays its own row since nothing says they are the same person.
-export async function topDonors(db, guildId, name, limit) {
-  const { results } = await db
-    .prepare(
-      "SELECT donor, SUM(amount) AS amount, COUNT(*) AS gifts, MAX(id) AS last FROM donation " +
-        "WHERE guild_id = ? AND name = ? " +
-        "GROUP BY CASE WHEN donor IS NULL OR donor = '' OR donor = 'Anonymous' THEN '#' || id ELSE donor END " +
-        "ORDER BY amount DESC, last DESC LIMIT ?",
-    )
-    .bind(guildId, name, limit)
-    .all();
-  return results;
-}
-
-// Gifts counted so far this calendar year (Central time), across every fund.
-export async function yearTotals(db, now = new Date()) {
-  // wallParts, not Intl: the kiosk polls this every 30 s (see the CPU note in src/ics.js).
-  const year = wallParts(now, 'America/Chicago').y;
-  const row = await db
-    .prepare("SELECT COALESCE(SUM(amount), 0) AS raised, COUNT(*) AS count FROM donation WHERE ts >= ?")
-    .bind(`${year}-01-01T06:00:00`)
-    .first();
-  return { year, raised: row.raised, count: row.count };
 }
 
 export async function recentDonations(db, guildId, name, limit) {
@@ -89,26 +66,75 @@ export function publicDonor(donor) {
   return announceName({ donor }) || 'Anonymous';
 }
 
+// Everything the feed needs, in one trip to the database. CPU budget: the kiosk
+// polls this all day on the free plan (10 ms of CPU per request), and each trip
+// to D1 costs CPU whatever it asks. One query at a time, three per fund, took
+// 12 ms with six funds and more with every new one; a batch is a single trip.
+function feedQueries(db, year, showDonors) {
+  const queries = [
+    db.prepare('SELECT guild_id, name, goal, currency, link FROM campaign ORDER BY name'),
+    db.prepare('SELECT guild_id, name, COALESCE(SUM(amount), 0) AS raised, COUNT(*) AS count FROM donation GROUP BY guild_id, name'),
+    // Gifts counted so far this calendar year (Central time), across every fund.
+    db.prepare('SELECT COALESCE(SUM(amount), 0) AS raised, COUNT(*) AS count FROM donation WHERE ts >= ?').bind(`${year}-01-01T06:00:00`),
+    db.prepare("SELECT value FROM gb_state WHERE key = 'announce'"),
+  ];
+  if (showDonors) {
+    queries.push(
+      db.prepare(
+        'SELECT guild_id, name, donor, amount FROM (' +
+          'SELECT id, guild_id, name, donor, amount, ROW_NUMBER() OVER (PARTITION BY guild_id, name ORDER BY id DESC) AS n FROM donation' +
+          ') WHERE n <= ? ORDER BY id DESC',
+      ).bind(RECENT_GIFTS),
+      // Biggest givers first: one row per named donor (their gifts added up), while each
+      // anonymous gift stays its own row since nothing says they are the same person.
+      db.prepare(
+        'SELECT guild_id, name, donor, amount, gifts FROM (' +
+          'SELECT *, ROW_NUMBER() OVER (PARTITION BY guild_id, name ORDER BY amount DESC, last DESC) AS n FROM (' +
+          'SELECT guild_id, name, donor, SUM(amount) AS amount, COUNT(*) AS gifts, MAX(id) AS last FROM donation ' +
+          "GROUP BY guild_id, name, CASE WHEN donor IS NULL OR donor = '' OR donor = 'Anonymous' THEN '#' || id ELSE donor END" +
+          ')) WHERE n <= ? ORDER BY n',
+      ).bind(TOP_DONORS),
+    );
+  }
+  return queries;
+}
+
+const fundKey = (r) => `${r.guild_id}\u0000${r.name}`;
+
+function byFund(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    const k = fundKey(r);
+    if (out.has(k)) out.get(k).push(r);
+    else out.set(k, [r]);
+  }
+  return out;
+}
+
 // Same JSON the fundbot bot served, so the page needs no change.
-async function fromD1(env) {
+export async function fromD1(env) {
   const db = env.FUND_DB;
   const showDonors = String(env.SHOW_DONORS ?? 'true').toLowerCase() === 'true';
   const donateUrl = (env.DONATE_URL || '').trim() || null;
-  const { results: rows } = await db
-    .prepare('SELECT guild_id, name, goal, currency, link FROM campaign ORDER BY name')
-    .all();
+  // wallParts, not Intl: see the CPU note in src/ics.js.
+  const year = wallParts(new Date(), 'America/Chicago').y;
 
-  const yr = await yearTotals(db);
-  const campaigns = [];
-  for (const r of rows) {
-    const { raised, count } = await totals(db, r.guild_id, r.name);
-    const recent = showDonors
-      ? (await recentDonations(db, r.guild_id, r.name, 6)).map((d) => ({ donor: publicDonor(d.donor), amount: d.amount }))
-      : [];
-    const top = showDonors
-      ? (await topDonors(db, r.guild_id, r.name, 25)).map((d) => ({ donor: publicDonor(d.donor), amount: d.amount, gifts: d.gifts }))
-      : [];
-    campaigns.push({
+  let answers;
+  try {
+    answers = await db.batch(feedQueries(db, year, showDonors));
+  } catch {
+    // A database made before the Givebutter tables: add them, then ask again.
+    await ensureGivebutterSchema(db);
+    answers = await db.batch(feedQueries(db, year, showDonors));
+  }
+  const [funds, sums, [yr], [announce], recent = [], top = []] = answers.map((a) => a.results);
+  const sumOf = new Map(sums.map((r) => [fundKey(r), r]));
+  const recentOf = byFund(recent);
+  const topOf = byFund(top);
+
+  const campaigns = funds.map((r) => {
+    const { raised, count } = sumOf.get(fundKey(r)) || { raised: 0, count: 0 };
+    return {
       name: r.name,
       goal: r.goal,
       raised,
@@ -116,15 +142,15 @@ async function fromD1(env) {
       count,
       pct: r.goal ? raised / r.goal : 0,
       link: r.link || donateUrl,
-      recent,
-      top,
-    });
-  }
+      recent: (recentOf.get(fundKey(r)) || []).map((d) => ({ donor: publicDonor(d.donor), amount: d.amount })),
+      top: (topOf.get(fundKey(r)) || []).map((d) => ({ donor: publicDonor(d.donor), amount: d.amount, gifts: d.gifts })),
+    };
+  });
   return {
     generated: new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00'),
     donate_url: donateUrl,
-    announcement: await currentAnnouncement(db),
-    year: yr.year,
+    announcement: readAnnouncement(announce?.value),
+    year,
     year_raised: yr.raised,
     year_count: yr.count,
     campaigns,

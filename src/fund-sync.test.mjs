@@ -33,7 +33,7 @@ function fakeDb() {
         : /PRAGMA/.test(sql) ? [{ name: 'gb_fund' }, { name: 'gb_campaign' }, { name: 'gb_keywords' }, { name: 'external_id' }] : [],
     }),
   });
-  return { prepare: stmt, campaigns, exec: async () => ({}), batch: async () => [] };
+  return { prepare: stmt, campaigns, exec: async () => ({}), batch: async (all) => Promise.all(all.map((s) => s.all())) };
 }
 
 test('sync creates goal rows for funds and General', async () => {

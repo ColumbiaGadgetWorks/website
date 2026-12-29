@@ -136,14 +136,12 @@ export function readTransaction(t) {
   };
 }
 
-export async function loadMappings(db) {
-  const { results } = await db
-    .prepare(
-      'SELECT guild_id, name, currency, gb_fund, gb_campaign, gb_keywords FROM campaign ' +
-        'WHERE gb_fund IS NOT NULL OR gb_campaign IS NOT NULL OR gb_keywords IS NOT NULL',
-    )
-    .all();
-  return results.map((r) => ({
+const MAPPINGS_SQL =
+  'SELECT guild_id, name, currency, gb_fund, gb_campaign, gb_keywords FROM campaign ' +
+  'WHERE gb_fund IS NOT NULL OR gb_campaign IS NOT NULL OR gb_keywords IS NOT NULL';
+
+function readMappings(rows) {
+  return rows.map((r) => ({
     guild_id: r.guild_id,
     name: r.name,
     currency: r.currency || '$',
@@ -205,10 +203,10 @@ export function announceable(env, added, where = 'kiosk') {
     .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
 }
 
-// The newest announcement still inside its window, for /api/fund/campaigns.
-export async function currentAnnouncement(db) {
+// The newest announcement still inside its window, from its saved row, for
+// /api/fund/campaigns.
+export function readAnnouncement(raw) {
   try {
-    const raw = await getState(db, 'announce');
     if (!raw) return null;
     const a = JSON.parse(raw);
     const left = ANNOUNCE_SECONDS - Math.floor((Date.now() - a.at) / 1000);
@@ -293,16 +291,39 @@ async function ensureFunds(env, db, mappings, apply) {
 
 // ---------- the sync ----------
 
-async function getState(db, key) {
-  const row = await db.prepare('SELECT value FROM gb_state WHERE key = ?').bind(key).first();
-  return row ? row.value : null;
-}
-
 async function setState(db, key, value) {
   await db
     .prepare('INSERT INTO gb_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
     .bind(key, value)
     .run();
+}
+
+// What a sync compares Givebutter with, in one trip to the database: every trip
+// costs CPU, and the cron has 10 ms of it on the free plan. gb_state is the last
+// thing ensureGivebutterSchema makes, so when this works the schema is complete
+// and its checks (five more trips) are not needed.
+async function readSyncState(db) {
+  const read = () =>
+    db.batch([
+      db.prepare(MAPPINGS_SQL),
+      db.prepare('SELECT id, guild_id, name, amount, donor, external_id FROM donation WHERE external_id IS NOT NULL'),
+      db.prepare('SELECT external_id, status FROM gb_review'),
+      db.prepare("SELECT value FROM gb_state WHERE key = 'last_sync'"),
+    ]);
+  let answers;
+  try {
+    answers = await read();
+  } catch {
+    await ensureGivebutterSchema(db);
+    answers = await read();
+  }
+  const [mappings, donations, reviews, [lastSync]] = answers.map((a) => a.results);
+  return {
+    mappings: readMappings(mappings),
+    counted: new Map(donations.map((r) => [r.external_id, r])),
+    reviewed: new Map(reviews.map((r) => [r.external_id, r.status])),
+    lastSync: lastSync?.value ?? null,
+  };
 }
 
 // Reads Givebutter and brings the donation table in line with it. With
@@ -311,23 +332,14 @@ async function setState(db, key, value) {
 // importing gifts made before a mapping existed.
 export async function syncGivebutter(env, { apply, full = false } = {}) {
   const db = env.FUND_DB;
-  await ensureGivebutterSchema(db);
   const result = { apply, full, added: [], moved: [], removed: [], review: [], scanned: 0, touched: [] };
 
-  const mappings = await loadMappings(db);
+  const { mappings, counted, reviewed, lastSync } = await readSyncState(db);
   result.created = await ensureFunds(env, db, mappings, apply);
   result.fundsNote = ensureFunds.note;
   if (!mappings.length) return { ...result, empty: true };
 
-  const counted = new Map(
-    (await db.prepare('SELECT id, guild_id, name, amount, donor, external_id FROM donation WHERE external_id IS NOT NULL').all())
-      .results.map((r) => [r.external_id, r]),
-  );
-  const reviewed = new Map(
-    (await db.prepare('SELECT external_id, status FROM gb_review').all()).results.map((r) => [r.external_id, r.status]),
-  );
-
-  const lastRun = full ? null : await getState(db, 'last_sync');
+  const lastRun = full ? null : lastSync;
   const cutoff = lastRun ? Date.parse(lastRun) - OVERLAP_MS : 0;
   const started = new Date().toISOString();
   const touched = new Map();

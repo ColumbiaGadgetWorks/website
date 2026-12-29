@@ -352,8 +352,9 @@ async function catalog(env) {
 // 5 while it is not answering, so a short blip (a restart during an update)
 // ends sooner and counts as minutes, not a whole 15; note when Dolibarr stops
 // answering, and once it answers again tell it how long it was out and email
-// the people who asked to hear. Hourly, send Dolibarr the closed days found on
-// the shop calendar.
+// the people who asked to hear. Hourly, in a run that does not pull the catalog
+// (each run has 10 ms of CPU), send Dolibarr the closed days found on the shop
+// calendar.
 export async function runTrainingSync(env, now = new Date()) {
   if (!joinConfigured(env) || !env.SUBSCRIBERS) return 'not configured';
   const minute = now.getUTCMinutes();
@@ -368,7 +369,7 @@ export async function runTrainingSync(env, now = new Date()) {
       await down(env, now, r, out);
     }
   }
-  if (minute < 5) {
+  if (minute >= 5 && minute < 10) {
     try {
       out.push(await syncClosures(env, now));
     } catch (e) {

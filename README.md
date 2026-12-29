@@ -168,7 +168,8 @@ its own copy of the public part so the site works while Dolibarr is down.
 
 **The catalog** (tools, prices, trainers' first names, weekly times, closed
 days) is edited in Dolibarr. Dolibarr pushes it to `POST /api/training/sync`
-on every change; the Worker also pulls it every 15 minutes (cron) and keeps it
+on every change; the Worker also pulls it every 15 minutes (third cron in
+`wrangler.jsonc`) and keeps it
 in KV (`training:catalog`), served at `GET /api/training/catalog`. A nightly
 workflow (`.github/workflows/training-snapshot.yml`) copies it into
 `data/training.json` and commits it when it changed, so tool pages are built

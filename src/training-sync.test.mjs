@@ -81,6 +81,6 @@ test('a cancelled open night stays closed until midnight, not only until its hou
     return state.calls.filter((c) => c.action === 'closeddays').pop().body.days.map((d) => d.day);
   };
   // Dec 24 from 5 PM to 11 PM in Columbia (UTC-6), then just after midnight.
-  for (let h = 23; h <= 29; h++) assert.deepEqual(await sent(new Date(Date.UTC(2026, 11, 24, h, 1))), ['2026-12-24', '2026-12-31'], `at ${h} UTC`);
-  assert.deepEqual(await sent(new Date(Date.UTC(2026, 11, 25, 6, 1))), ['2026-12-31']);
+  for (let h = 23; h <= 29; h++) assert.deepEqual(await sent(new Date(Date.UTC(2026, 11, 24, h, 7))), ['2026-12-24', '2026-12-31'], `at ${h} UTC`);
+  assert.deepEqual(await sent(new Date(Date.UTC(2026, 11, 25, 6, 7))), ['2026-12-31']);
 });
