@@ -1,6 +1,6 @@
 {
-  "version": 6,
-  "generated": "2026-12-28T08:30:45Z",
+  "version": 8,
+  "generated": "2026-12-29T08:15:45Z",
   "timezone": "America/Chicago",
   "zones": [
     "Crafting",
@@ -64,7 +64,7 @@
       "seats": 2,
       "minutes": 60,
       "covers": "",
-      "wiki": "",
+      "wiki": "https://wiki.comogadget.casa/index.php/CNC_Router",
       "page": "",
       "bookable": true,
       "requests": true,
@@ -81,7 +81,7 @@
       "seats": 5,
       "minutes": 60,
       "covers": "",
-      "wiki": "",
+      "wiki": "https://wiki.comogadget.casa/index.php/Laser_Cutter",
       "page": "",
       "bookable": true,
       "requests": true,
