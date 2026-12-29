@@ -306,16 +306,28 @@ async function savedFeed(env) {
   }
 }
 
+// The calendar without what differs between two copies of the same one: Google
+// stamps each copy with the time it was asked (DTSTAMP) and does not promise an
+// order of events. Bookkeeping lines nothing here reads are left out as well.
+function whatCounts(text) {
+  return text
+    .replace(/\n(?:DTSTAMP|CREATED|LAST-MODIFIED|SEQUENCE|TRANSP|ORGANIZER|ATTENDEE|X-)[^\n]*/g, '')
+    .replace('END:VCALENDAR', '')
+    .split('BEGIN:VEVENT')
+    .map((block) => block.trim())
+    .sort()
+    .join('\n');
+}
+
 // Cron: reads the calendar, and works the events out again only when it changed
-// or a new month began. Google stamps every copy with the time it was asked
-// (DTSTAMP), which is not a change.
+// or a new month began.
 export async function refreshEvents(env) {
   if (!env.SUBSCRIBERS || !env.CALENDAR_ICS_URL) return 'not configured';
   const text = await calendarText(env);
   const { start, end } = feedWindow();
   // A month more than the feed, for a page asking for twelve months.
   end.setUTCMonth(end.getUTCMonth() + 1);
-  const hash = await sha1(`${start.toISOString()}\n${text.replace(/\nDTSTAMP[^\n]*/g, '')}`);
+  const hash = await sha1(`${start.toISOString()}\n${whatCounts(text)}`);
   const before = await env.SUBSCRIBERS.get(CHECKED_KEY, { type: 'json' });
   const changed = before?.hash !== hash;
   let count = '';
