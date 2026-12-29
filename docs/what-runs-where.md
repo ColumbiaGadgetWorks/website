@@ -18,7 +18,7 @@ Set in `wrangler.jsonc`, started by `scheduled()` in `src/index.js`. Each run do
 
 | When | Job | Code | If it fails |
 |---|---|---|---|
-| Every 5 minutes | Look for Givebutter gifts nobody reported | `src/fund-givebutter.js` | The next run finds them |
+| Minute 40 | Look for Givebutter refunds, and gifts Dolibarr did not pass on | `src/fund-givebutter.js` | The next run finds them |
 | Minutes 2, 17, 32, 47 | Fetch the training catalog from Dolibarr | `src/training.js` | The last copy stays; retried every 5 minutes, and Dolibarr emails when it lasts |
 | Minute 7 | Tell Dolibarr which open nights are cancelled | `src/training.js` | Retried the next hour |
 | Minutes 12, 27, 42, 57 | Read Google Calendar and save the events | `src/calendar.js` | Visitors get the last good copy for two days |
@@ -30,7 +30,7 @@ Set in `wrangler.jsonc`, started by `scheduled()` in `src/index.js`. Each run do
 | Something happens | Path |
 |---|---|
 | Someone gives on Givebutter | Givebutter tells Dolibarr, which records it and passes the id to `/api/fund/gift`. The website reads that gift back from Givebutter, counts it and thanks them on the kiosk |
-| A gift is refunded | The scheduled Givebutter job takes it back out |
+| A gift is refunded | The hourly Givebutter job takes it back out |
 | Someone edits the calendar | On the site within about 20 minutes; phone calendars follow hours later, when they next ask |
 | Someone books a training or signs up | The website passes it to Dolibarr, which keeps it and sends the emails |
 | A tool or trainer changes in Dolibarr | Dolibarr sends the website the new catalog at once |
@@ -40,7 +40,7 @@ Set in `wrangler.jsonc`, started by `scheduled()` in `src/index.js`. Each run do
 
 | Down | Still works | Stops |
 |---|---|---|
-| Dolibarr or the shop's internet | All pages, the calendar, the kiosk's fund totals, tool and training pages | Signup, booking, votes, the member tab. Gifts count at the next scheduled check |
+| Dolibarr or the shop's internet | All pages, the calendar, the kiosk's fund totals, tool and training pages | Signup, booking, votes, the member tab. Gifts count at the next hourly check |
 | Google Calendar | The calendar, from the saved copy | New edits |
 | Givebutter | Everything already counted | New gifts, until it answers |
 | Cloudflare | Dolibarr itself | The website |

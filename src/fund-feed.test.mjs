@@ -122,60 +122,32 @@ test('a sync with nothing new is two trips: one read, one to note the time', asy
   }
 });
 
-test('a quick sync stops when nothing is new, and still catches gifts, refunds and new funds', async () => {
+test('the hourly sync catches gifts nobody passed on, refunds and new funds', async () => {
   const db = d1();
   db.sqlite.exec("INSERT INTO campaign (guild_id, name, goal, gb_campaign) VALUES ('g', 'General', 0, 'v7RxV6')");
   const gift = (id, more = {}) => ({ id, status: 'succeeded', amount: 25, campaign_code: 'v7RxV6', transacted_at: new Date().toISOString(), giving_space: { name: 'Sam Lee' }, ...more });
   let list = [gift('T1')];
   let funds = [];
-  let asked = [];
   const real = globalThis.fetch;
-  globalThis.fetch = async (url) => {
-    asked.push(new URL(url).pathname);
-    return Response.json({ data: String(url).includes('/funds') ? funds : list, meta: { last_page: 1 } });
-  };
+  globalThis.fetch = async (url) => Response.json({ data: String(url).includes('/funds') ? funds : list, meta: { last_page: 1 } });
   try {
     const e = env(db, { GIVEBUTTER_API_KEY: 'k', DISCORD_GUILD_ID: 'g' });
-    const sync = async (quick = true) => { asked = []; db.trips = 0; return syncGivebutter(e, { apply: true, quick }); };
+    const sync = () => syncGivebutter(e, { apply: true });
     const count = () => db.sqlite.prepare('SELECT COUNT(*) AS n FROM donation').get().n;
 
     assert.equal((await sync()).added.length, 1);
-    assert.equal((await sync()).unchanged, true);
-    assert.deepEqual([db.trips, asked.length], [1, 1]);
 
     list = [gift('T2'), ...list];
     assert.deepEqual((await sync()).added.map((t) => t.id), ['T2']);
-    assert.deepEqual(asked, ['/v1/transactions'], 'no fund list for a known campaign');
 
     list = [list[0], { ...list[1], status: 'refunded' }];
     assert.equal((await sync()).removed.length, 1);
     assert.equal(count(), 1);
 
     funds = [{ id: 9, code: 'KILN', name: 'Kiln' }];
-    assert.equal((await sync()).unchanged, true);
+    assert.deepEqual((await sync()).created, ['Kiln'], 'a fund with no gifts yet');
     list = [gift('T3', { fund_code: 'KILN' }), ...list];
-    const r = await sync();
-    assert.deepEqual([r.created, r.added[0].name], [['Kiln'], 'Kiln']);
-
-    funds.push({ id: 10, code: 'CNC', name: 'CNC' });
-    assert.deepEqual((await sync(false)).created, ['CNC'], 'the hourly run finds a fund with no gifts');
-  } finally {
-    globalThis.fetch = real;
-  }
-});
-
-test('gifts listed oldest first over several pages are never taken for unchanged', async () => {
-  const db = d1();
-  db.sqlite.exec("INSERT INTO campaign (guild_id, name, goal, gb_campaign) VALUES ('g', 'General', 0, 'v7RxV6')");
-  const gift = (id, days) => ({ id, status: 'succeeded', amount: 5, campaign_code: 'v7RxV6', transacted_at: new Date(Date.now() - days * 864e5).toISOString() });
-  const pages = { 1: [gift('A', 9), gift('B', 8)], 2: [gift('C', 2)] };
-  const real = globalThis.fetch;
-  globalThis.fetch = async (url) => Response.json({ data: String(url).includes('/funds') ? [] : pages[new URL(url).searchParams.get('page')], meta: { last_page: 2 } });
-  try {
-    const e = env(db, { GIVEBUTTER_API_KEY: 'k', DISCORD_GUILD_ID: 'g' });
-    await syncGivebutter(e, { apply: true, quick: true });
-    pages[2].push(gift('D', 0));
-    assert.deepEqual((await syncGivebutter(e, { apply: true, quick: true })).added.map((t) => t.id), ['D']);
+    assert.equal((await sync()).added[0].name, 'Kiln');
   } finally {
     globalThis.fetch = real;
   }
@@ -214,7 +186,7 @@ test('a gift notice from Dolibarr counts that gift once and announces it, withou
     await notice({ id: 'DUES' });
     await notice({ id: 'MADE-UP' });
     assert.equal(count(), 1, 'counted once; dues and unknown ids are not gifts');
-    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM gb_state WHERE key IN ('last_sync', 'last_page')").get().n, 0, 'the cron still reads everything since its own last run');
+    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM gb_state WHERE key = 'last_sync'").get().n, 0, 'the cron still reads everything since its own last run');
 
     assert.equal(await notice({ id: 'T1' }, 'wrong'), 401);
     assert.equal(await notice({ id: '../funds' }), 400);

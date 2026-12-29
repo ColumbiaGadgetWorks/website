@@ -108,10 +108,8 @@ how this replaced the old fundbot bot.
 ### Givebutter is the source of truth
 
 When someone gives, Givebutter tells Dolibarr, and Dolibarr passes the gift's id to
-`/api/fund/gift`, which reads that gift back from Givebutter and counts it. For anything missed,
-`src/fund-givebutter.js` also runs every five minutes (second cron in
-`wrangler.jsonc`). It stops at once when Givebutter's newest page of gifts is the same as last
-time; when it is not, and once an hour regardless, it:
+`/api/fund/gift`, which reads that gift back from Givebutter and counts it. For refunds and anything missed,
+`src/fund-givebutter.js` also runs once an hour (second cron in `wrangler.jsonc`). It:
 
 1. Reads the Givebutter **Funds** (Settings > Account > Funds, the "designate
    to" dropdown) and makes a goal row for any fund that has none. A new fund
