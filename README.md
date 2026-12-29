@@ -105,7 +105,8 @@ how this replaced the old fundbot bot.
 ### Givebutter is the source of truth
 
 `src/fund-givebutter.js` runs every five minutes (second cron in
-`wrangler.jsonc`). Each run:
+`wrangler.jsonc`). It stops at once when Givebutter's newest page of gifts is the same as last
+time; when it is not, and once an hour regardless, it:
 
 1. Reads the Givebutter **Funds** (Settings > Account > Funds, the "designate
    to" dropdown) and makes a goal row for any fund that has none. A new fund
@@ -248,6 +249,16 @@ Drop an MP4 in `static/video/` and a poster still in `assets/img/`, then:
 
 Nothing loads until the visitor presses play (`preload="none"`), and the poster reserves the
 layout box. Re-mux phone footage with `ffmpeg -i in.mp4 -c copy -movflags +faststart out.mp4`.
+
+## Calendar: worked out ahead of time
+
+The free Workers plan allows 10 ms of CPU per run, and reading Google's calendar feed takes most
+of that. So visitors never cause it: every 15 minutes a cron reads the feed and, if something
+changed, saves the events in KV (`calendar:events`), and a second run writes the `.ics` file
+(`calendar:feed`). `/api/calendar`, `/api/calendar.ics`, the Discord events and the closed days all
+read the saved copy. An edit in Google Calendar shows on the site within about 20 minutes, and in
+the `.ics` feed later (it is cached for an hour or more, and apps ask every few hours). If Google
+cannot be read, the last good copy is served for two days. See the top of `src/calendar.js`.
 
 ## Discord events
 

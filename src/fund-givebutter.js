@@ -15,6 +15,8 @@
 //   GIVEBUTTER_SYNC     "on" records gifts. Anything else (the default) is a dry
 //                       run: the cron does nothing and /fund sync only previews.
 
+import { sha1 } from './hash.js';
+
 const API = 'https://api.givebutter.com/v1';
 const COUNTED = new Set(['succeeded', 'completed', 'paid']);
 // A routine run re-reads the last few days so refunds and edits are picked up.
@@ -66,7 +68,7 @@ export class GivebutterError extends Error {
   }
 }
 
-async function gb(env, path) {
+async function gbText(env, path) {
   const res = await fetch(API + path, {
     headers: {
       authorization: `Bearer ${String(env.GIVEBUTTER_API_KEY).trim()}`,
@@ -74,8 +76,10 @@ async function gb(env, path) {
     },
   });
   if (!res.ok) throw new GivebutterError(res.status);
-  return res.json();
+  return res.text();
 }
+
+const gb = async (env, path) => JSON.parse(await gbText(env, path));
 
 export async function fetchTransaction(env, id) {
   const data = await gb(env, `/transactions/${encodeURIComponent(id)}`);
@@ -84,12 +88,15 @@ export async function fetchTransaction(env, id) {
 
 const when = (t) => Date.parse(t.transacted_at || t.created_at || '') || 0;
 
+const FIRST_PAGE = '/transactions?page=1';
+const rowsOf = (page) => (Array.isArray(page.data) ? page.data : []);
+const oldestFirst = (list) => list.length > 1 && when(list[0]) < when(list[list.length - 1]);
+
 // Pages of transactions, newest first, whichever order the API lists them in.
-async function* newestFirst(env, maxPages) {
-  const first = await gb(env, '/transactions?page=1');
-  const list = Array.isArray(first.data) ? first.data : [];
+async function* newestFirst(env, first, maxPages) {
+  const list = rowsOf(first);
   const lastPage = Number(first.meta?.last_page) || 0;
-  const ascending = list.length > 1 && when(list[0]) < when(list[list.length - 1]);
+  const ascending = oldestFirst(list);
 
   if (ascending && lastPage > 1) {
     for (let p = lastPage, n = 0; p >= 1 && n < maxPages; p--, n++) {
@@ -291,11 +298,20 @@ async function ensureFunds(env, db, mappings, apply) {
 
 // ---------- the sync ----------
 
-async function setState(db, key, value) {
-  await db
+const setStateQuery = (db, key, value) =>
+  db
     .prepare('INSERT INTO gb_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-    .bind(key, value)
-    .run();
+    .bind(key, value);
+
+const setState = (db, key, value) => setStateQuery(db, key, value).run();
+
+// What Givebutter's first page said last time, or null.
+async function lastPageHash(db) {
+  try {
+    return (await db.prepare("SELECT value FROM gb_state WHERE key = 'last_page'").first())?.value ?? null;
+  } catch {
+    return null; // no such table yet: readSyncState makes it
+  }
 }
 
 // What a sync compares Givebutter with, in one trip to the database: every trip
@@ -330,13 +346,30 @@ async function readSyncState(db) {
 // apply=false nothing is written and the result says what would have changed.
 // `full` re-reads up to FULL_PAGES pages instead of just the last few days, for
 // importing gifts made before a mapping existed.
-export async function syncGivebutter(env, { apply, full = false } = {}) {
+//
+// `quick` stops as soon as Givebutter's first page (the newest gifts) says what
+// it said last time, which is nearly every run, and reads the fund list only when
+// a gift names a fund not seen before. The hourly run is never quick, so a change
+// further back, or a new fund with no gifts, is picked up within the hour.
+export async function syncGivebutter(env, { apply, full = false, quick = false } = {}) {
   const db = env.FUND_DB;
-  const result = { apply, full, added: [], moved: [], removed: [], review: [], scanned: 0, touched: [] };
+  const result = { apply, full, created: [], added: [], moved: [], removed: [], review: [], scanned: 0, touched: [] };
+
+  const [text, before] = await Promise.all([gbText(env, FIRST_PAGE), quick ? lastPageHash(db) : null]);
+  const hash = await sha1(text);
+  if (quick && before === hash) return { ...result, unchanged: true };
+  const first = JSON.parse(text);
 
   const { mappings, counted, reviewed, lastSync } = await readSyncState(db);
-  result.created = await ensureFunds(env, db, mappings, apply);
-  result.fundsNote = ensureFunds.note;
+  const known = new Set(mappings.map((m) => m.fund));
+  const newFund = rowsOf(first).some((t) => {
+    const { funds } = readTransaction(t);
+    return funds.length && !funds.some((f) => known.has(f));
+  });
+  if (!quick || newFund || !mappings.length) {
+    result.created = await ensureFunds(env, db, mappings, apply);
+    result.fundsNote = ensureFunds.note;
+  }
   if (!mappings.length) return { ...result, empty: true };
 
   const lastRun = full ? null : lastSync;
@@ -345,7 +378,7 @@ export async function syncGivebutter(env, { apply, full = false } = {}) {
   const touched = new Map();
   const touch = (guildId, name) => touched.set(`${guildId}\u0000${name}`, { guild_id: guildId, name });
 
-  for await (const page of newestFirst(env, lastRun ? ROUTINE_PAGES : FULL_PAGES)) {
+  for await (const page of newestFirst(env, first, lastRun ? ROUTINE_PAGES : FULL_PAGES)) {
     for (const raw of page) {
       result.scanned++;
       const tx = readTransaction(raw);
@@ -406,7 +439,12 @@ export async function syncGivebutter(env, { apply, full = false } = {}) {
     if (cutoff && page.length && oldest < cutoff) break;
   }
 
-  if (apply) await setState(db, 'last_sync', started);
+  if (apply) {
+    // Listed oldest first over several pages, the first page is not where a new
+    // gift shows up, so its hash must not stand for "nothing new".
+    const usable = !oldestFirst(rowsOf(first)) || !(Number(first.meta?.last_page) > 1);
+    await db.batch([setStateQuery(db, 'last_sync', started), setStateQuery(db, 'last_page', usable ? hash : '')]);
+  }
   result.touched = [...touched.values()];
   return result;
 }

@@ -336,15 +336,19 @@ function givebutterProblem(err) {
 
 // One sync, from the cron or /fund sync. Refreshes affected boards and posts
 // what changed to FUND_LOG_CHANNEL_ID. Returns the summary as text.
-export async function runSync(env, { full = false, fromCommand = false } = {}) {
+export async function runSync(env, { full = false, fromCommand = false, quick = false } = {}) {
   const apply = givebutterLive(env);
   let r;
   try {
-    r = await syncGivebutter(env, { apply, full });
+    r = await syncGivebutter(env, { apply, full, quick });
   } catch (err) {
     const text = givebutterProblem(err);
     console.error('givebutter sync:', text);
     return { text };
+  }
+  if (r.unchanged) {
+    console.log('givebutter sync: nothing new');
+    return { text: 'Nothing new.', result: r };
   }
   const text = summarize(r);
   if (apply) {

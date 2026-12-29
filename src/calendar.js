@@ -10,13 +10,31 @@
 //   CALENDAR_ICS_URL (secret or var, required) - the ICS address of the calendar.
 //                    Works with either the public or the secret Google address.
 //
-// The response is cached at the edge for a few minutes so that a burst of
-// visitors does not hammer Google, while an edit to the calendar still shows up
-// within minutes without rebuilding the site.
+//   SUBSCRIBERS      (KV) keeps the events worked out ahead of time.
+//
+// Reading Google's feed costs most of the 10 ms of CPU the free plan allows a
+// run, so visitors never pay for it. A cron (src/index.js) does the work in two
+// separate runs: refreshEvents() reads the feed every 15 minutes and saves the
+// events when something changed, and refreshFeed() turns them into the .ics
+// file. The page, the .ics feed, the Discord events and the closed days all read
+// what was saved. If a run fails, the last good copy stays. With no copy, or one
+// too old, each of them reads Google itself, as they all used to.
 
 import { parseICS, expand, wallParts } from './ics.js';
+import { sha1 } from './hash.js';
 
-const CACHE_SECONDS = 600; // 10 minutes
+const CACHE_SECONDS = 300; // 5 minutes
+// The saved events: { hash, from, to, events }, from and to being ISO instants.
+const EVENTS_KEY = 'calendar:events';
+// When Google was last read without trouble, and the hash of what it said.
+const CHECKED_KEY = 'calendar:checked';
+const FEED_KEY = 'calendar:feed';
+const FEED_HASH_KEY = 'calendar:feed-hash';
+// Visitors get the last good copy for up to two days of trouble. The jobs that
+// cancel bookings and delete Discord events want a recent one.
+const PAGE_MAX_AGE = 48 * 36e5;
+const JOB_MAX_AGE = 2 * 36e5;
+const SITE_HOST = 'columbiagadgetworks.org';
 const MAX_MONTHS = 12;
 const MAX_EVENTS = 500;
 const SITE_TZ = 'America/Chicago';
@@ -38,27 +56,26 @@ export async function handleCalendar(request, env, ctx) {
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
-  let text;
-  try {
-    const res = await fetch(icsUrl, {
-      headers: { 'user-agent': 'columbiagadgetworks.org calendar' },
-      cf: { cacheTtl: CACHE_SECONDS, cacheEverything: true },
-    });
-    if (!res.ok) return json({ ok: false, error: `feed-${res.status}`, events: [] }, 502, 'no-store');
-    text = await res.text();
-  } catch {
-    return json({ ok: false, error: 'feed-unreachable', events: [] }, 502, 'no-store');
+  const [y, m] = from.split('-').map(Number);
+  const windowStart = new Date(Date.UTC(y, m - 1, 1));
+  const windowEnd = new Date(Date.UTC(y, m - 1 + months, 1));
+  let events = await savedEvents(env, windowStart, windowEnd, PAGE_MAX_AGE);
+  if (!events) {
+    let text;
+    try {
+      const res = await fetchCalendar(icsUrl);
+      if (!res.ok) return json({ ok: false, error: `feed-${res.status}`, events: [] }, 502, 'no-store');
+      text = await res.text();
+    } catch {
+      return json({ ok: false, error: 'feed-unreachable', events: [] }, 502, 'no-store');
+    }
+    try {
+      events = expand(parseICS(text, SITE_TZ, { after: windowStart }), windowStart, windowEnd, SITE_TZ);
+    } catch {
+      return json({ ok: false, error: 'feed-unreadable', events: [] }, 502, 'no-store');
+    }
   }
-
-  let events;
-  try {
-    const [y, m] = from.split('-').map(Number);
-    const windowStart = new Date(Date.UTC(y, m - 1, 1));
-    const windowEnd = new Date(Date.UTC(y, m - 1 + months, 1));
-    events = expand(parseICS(text, SITE_TZ, { after: windowStart }), windowStart, windowEnd, SITE_TZ).slice(0, MAX_EVENTS);
-  } catch {
-    return json({ ok: false, error: 'feed-unreadable', events: [] }, 502, 'no-store');
-  }
+  events = events.slice(0, MAX_EVENTS);
 
   const body = json(
     { ok: true, from, months, timezone: SITE_TZ, updated: new Date().toISOString(), events },
@@ -110,8 +127,7 @@ function startOfCurrentMonth() {
 const FEED_MONTHS_BACK = 1;
 const FEED_MONTHS_AHEAD = 12;
 // The feed asks apps to look every 6 hours, so an hour-old copy loses nothing,
-// and some apps ask every few minutes. Building it is the most CPU any request
-// here uses.
+// and some apps ask every few minutes.
 const FEED_CACHE_SECONDS = 3600;
 
 export async function handleCalendarFeed(request, env, ctx) {
@@ -123,27 +139,17 @@ export async function handleCalendarFeed(request, env, ctx) {
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
-  let text;
-  try {
-    const res = await fetch(icsUrl, {
-      headers: { 'user-agent': 'columbiagadgetworks.org calendar' },
-      cf: { cacheTtl: CACHE_SECONDS, cacheEverything: true },
-    });
-    if (!res.ok) return new Response('Calendar unavailable', { status: 502, headers: { 'cache-control': 'no-store' } });
-    text = await res.text();
-  } catch {
-    return new Response('Calendar unavailable', { status: 502, headers: { 'cache-control': 'no-store' } });
-  }
-
-  let body;
-  try {
-    const [y, m] = startOfCurrentMonth().split('-').map(Number);
-    const windowStart = new Date(Date.UTC(y, m - 1 - FEED_MONTHS_BACK, 1));
-    const windowEnd = new Date(Date.UTC(y, m - 1 + FEED_MONTHS_AHEAD, 1));
-    const events = expand(parseICS(text, SITE_TZ, { after: windowStart }), windowStart, windowEnd, SITE_TZ).slice(0, MAX_EVENTS * 2);
-    body = await toICS(events, new URL(request.url).host);
-  } catch {
-    return new Response('Calendar unavailable', { status: 502, headers: { 'cache-control': 'no-store' } });
+  const { host } = new URL(request.url);
+  // The saved file carries the site's own host in every UID.
+  let body = host === SITE_HOST ? await savedFeed(env) : null;
+  if (!body) {
+    try {
+      const { start, end } = feedWindow();
+      const events = (await savedEvents(env, start, end, PAGE_MAX_AGE)) || (await readCalendar(env, start, end));
+      body = await toICS(events.slice(0, MAX_EVENTS * 2), host);
+    } catch {
+      return new Response('Calendar unavailable', { status: 502, headers: { 'cache-control': 'no-store' } });
+    }
   }
 
   const res = new Response(body, {
@@ -227,27 +233,22 @@ function fold(line) {
   return parts.join('\r\n ');
 }
 
-async function sha1(s) {
-  const buf = await crypto.subtle.digest('SHA-1', enc.encode(s));
-  let hex = '';
-  for (const b of new Uint8Array(buf)) hex += (b < 16 ? '0' : '') + b.toString(16);
-  return hex;
-}
-
 // The shop's local date at an instant, YYYY-MM-DD.
 export function localDay(instant) {
   const p = wallParts(instant, SITE_TZ);
   return `${p.y}-${String(p.mo).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
 }
 
-// The calendar's occurrences between two instants, for code outside a request
-// (the Discord events sync). Throws when the feed is missing or unreadable.
-export async function occurrences(env, windowStart, windowEnd) {
-  if (!env.CALENDAR_ICS_URL) throw new Error('CALENDAR_ICS_URL is not set');
-  const res = await fetch(env.CALENDAR_ICS_URL, {
+function fetchCalendar(icsUrl) {
+  return fetch(icsUrl, {
     headers: { 'user-agent': 'columbiagadgetworks.org calendar' },
     cf: { cacheTtl: CACHE_SECONDS, cacheEverything: true },
   });
+}
+
+async function calendarText(env) {
+  if (!env.CALENDAR_ICS_URL) throw new Error('CALENDAR_ICS_URL is not set');
+  const res = await fetchCalendar(env.CALENDAR_ICS_URL);
   if (!res.ok) throw new Error(`calendar feed answered ${res.status}`);
   const text = await res.text();
   // A 200 that is not a whole calendar (an error page, an empty or cut-off
@@ -255,5 +256,89 @@ export async function occurrences(env, windowStart, windowEnd) {
   if (!/BEGIN:VCALENDAR/.test(text) || !/END:VCALENDAR\s*$/.test(text) || !/BEGIN:VEVENT/.test(text)) {
     throw new Error('calendar feed answered with an incomplete calendar');
   }
-  return expand(parseICS(text, SITE_TZ, { after: windowStart }), windowStart, windowEnd, SITE_TZ).slice(0, MAX_EVENTS);
+  return text;
+}
+
+async function readCalendar(env, windowStart, windowEnd) {
+  return expand(parseICS(await calendarText(env), SITE_TZ, { after: windowStart }), windowStart, windowEnd, SITE_TZ);
+}
+
+// The calendar's occurrences between two instants, for code outside a request
+// (Discord events, closed days). Throws when the feed is missing or unreadable.
+export async function occurrences(env, windowStart, windowEnd) {
+  const events = (await savedEvents(env, windowStart, windowEnd, JOB_MAX_AGE)) || (await readCalendar(env, windowStart, windowEnd));
+  return events.slice(0, MAX_EVENTS);
+}
+
+// ---------------------------------------------------------- worked out ahead
+
+function feedWindow() {
+  const [y, m] = startOfCurrentMonth().split('-').map(Number);
+  return { start: new Date(Date.UTC(y, m - 1 - FEED_MONTHS_BACK, 1)), end: new Date(Date.UTC(y, m - 1 + FEED_MONTHS_AHEAD, 1)) };
+}
+
+async function checkedWithin(env, maxAge) {
+  const checked = await env.SUBSCRIBERS.get(CHECKED_KEY, { type: 'json' });
+  return Boolean(checked) && Date.now() - checked.at < maxAge;
+}
+
+// The saved occurrences in a window, or null when there are none to rely on: not
+// saved yet, last confirmed too long ago, or a window reaching outside them.
+async function savedEvents(env, windowStart, windowEnd, maxAge) {
+  if (!env.SUBSCRIBERS) return null;
+  try {
+    const [fresh, saved] = await Promise.all([checkedWithin(env, maxAge), env.SUBSCRIBERS.get(EVENTS_KEY, { type: 'json' })]);
+    const from = windowStart.toISOString(), to = windowEnd.toISOString();
+    if (!fresh || !saved || from < saved.from || to > saved.to) return null;
+    return saved.events.filter((e) => e.start >= from && e.start <= to);
+  } catch {
+    return null;
+  }
+}
+
+async function savedFeed(env) {
+  if (!env.SUBSCRIBERS) return null;
+  try {
+    const [fresh, feed] = await Promise.all([checkedWithin(env, PAGE_MAX_AGE), env.SUBSCRIBERS.get(FEED_KEY)]);
+    return fresh ? feed : null;
+  } catch {
+    return null;
+  }
+}
+
+// Cron: reads the calendar, and works the events out again only when it changed
+// or a new month began. Google stamps every copy with the time it was asked
+// (DTSTAMP), which is not a change.
+export async function refreshEvents(env) {
+  if (!env.SUBSCRIBERS || !env.CALENDAR_ICS_URL) return 'not configured';
+  const text = await calendarText(env);
+  const { start, end } = feedWindow();
+  // A month more than the feed, for a page asking for twelve months.
+  end.setUTCMonth(end.getUTCMonth() + 1);
+  const hash = await sha1(`${start.toISOString()}\n${text.replace(/\nDTSTAMP[^\n]*/g, '')}`);
+  const before = await env.SUBSCRIBERS.get(CHECKED_KEY, { type: 'json' });
+  const changed = before?.hash !== hash;
+  let count = '';
+  if (changed) {
+    const events = expand(parseICS(text, SITE_TZ, { after: start }), start, end, SITE_TZ);
+    await env.SUBSCRIBERS.put(EVENTS_KEY, JSON.stringify({ hash, from: start.toISOString(), to: end.toISOString(), events }));
+    count = `, ${events.length} events saved`;
+  }
+  // Last, so a run cut short above is done again next time.
+  await env.SUBSCRIBERS.put(CHECKED_KEY, JSON.stringify({ hash, at: Date.now() }));
+  return changed ? `changed${count}` : 'no change';
+}
+
+// Cron, in a run of its own: the .ics file, when the saved events are newer.
+export async function refreshFeed(env) {
+  if (!env.SUBSCRIBERS || !env.CALENDAR_ICS_URL) return 'not configured';
+  const [checked, done] = await Promise.all([env.SUBSCRIBERS.get(CHECKED_KEY, { type: 'json' }), env.SUBSCRIBERS.get(FEED_HASH_KEY)]);
+  if (!checked || checked.hash === done) return 'feed up to date';
+  const saved = await env.SUBSCRIBERS.get(EVENTS_KEY, { type: 'json' });
+  if (!saved) return 'no events saved yet';
+  const to = feedWindow().end.toISOString();
+  await env.SUBSCRIBERS.put(FEED_KEY, await toICS(saved.events.filter((e) => e.start <= to).slice(0, MAX_EVENTS * 2), SITE_HOST));
+  // The hash of the events used: a copy KV had not updated yet is redone next time.
+  await env.SUBSCRIBERS.put(FEED_HASH_KEY, saved.hash);
+  return 'feed saved';
 }
