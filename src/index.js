@@ -2,7 +2,7 @@
 // only /api/* reaches this script. See wrangler.jsonc.
 import { handleContact } from './contact.js';
 import { handleSubscribe, handleExport } from './subscribe.js';
-import { handleCalendar, handleCalendarFeed } from './calendar.js';
+import { handleCalendar, handleCalendarFeed, refreshEvents, refreshFeed } from './calendar.js';
 import { handleFund } from './fund.js';
 import { handleDiscord, discordPublicKey, runSync } from './fund-discord.js';
 import { handleNotify } from './approvals.js';
@@ -118,12 +118,14 @@ export default {
 
   // Cron triggers (wrangler.jsonc): every five minutes, count new Givebutter
   // gifts toward the shop fund; two minutes after each of those, keep the
-  // training catalog in step with Dolibarr; hourly, copy upcoming calendar
+  // training catalog in step with Dolibarr or, in the runs where that has nothing
+  // due, the saved calendar in step with Google; hourly, copy upcoming calendar
   // events to Discord. One job per run: each run has its own 10 ms of CPU.
   async scheduled(event, env, ctx) {
+    const minute = new Date(event.scheduledTime).getUTCMinutes();
     if (event.cron === '*/5 * * * *') {
       if (env.FUND_DB && givebutterConfigured(env) && givebutterLive(env)) {
-        ctx.waitUntil(runSync(env).catch((e) => console.error('givebutter sync failed:', e.message)));
+        ctx.waitUntil(runSync(env, { quick: minute >= 5 }).catch((e) => console.error('givebutter sync failed:', e.message)));
       }
       return;
     }
@@ -132,6 +134,15 @@ export default {
         (r) => console.log('training sync:', r),
         (e) => console.error('training sync failed:', e.message),
       ));
+      // Minutes 12, 27, 42 and 57 read the calendar; 22, 37 and 52 write the .ics
+      // file. Minute 7 is the training sync's closed days.
+      const calendarJob = minute % 15 >= 10 ? refreshEvents : minute % 15 >= 5 && minute >= 10 ? refreshFeed : null;
+      if (calendarJob) {
+        ctx.waitUntil(calendarJob(env).then(
+          (r) => console.log('calendar:', r),
+          (e) => console.error('calendar refresh failed:', e.message),
+        ));
+      }
       return;
     }
     ctx.waitUntil(
