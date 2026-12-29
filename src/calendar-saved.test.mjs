@@ -15,12 +15,14 @@ let asked = 0;
 function calendar(extra = '') {
   asked++;
   const dtstamp = `DTSTAMP:20260101T0000${pad(asked % 60)}Z`; // Google changes this every time
-  const event = (uid, lines) => ['BEGIN:VEVENT', dtstamp, `UID:${uid}`, ...lines, 'END:VEVENT'].join('\r\n');
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0',
+  const event = (uid, lines) => ['BEGIN:VEVENT', dtstamp, `LAST-MODIFIED:20260101T0000${pad(asked % 60)}Z`, `UID:${uid}`, ...lines, 'END:VEVENT'].join('\r\n');
+  const events = [
     event('ohn', ['DTSTART;TZID=America/Chicago:20240104T180000', 'DTEND;TZID=America/Chicago:20240104T200000', 'RRULE:FREQ=WEEKLY;BYDAY=TH', `EXDATE;TZID=America/Chicago:${dayIn(400)}T180000`, 'SUMMARY:Open Hack Night']),
     event('class', [`DTSTART:${dayIn(9)}T180000Z`, `DTEND:${dayIn(9)}T200000Z`, 'SUMMARY:Welding\\, part 1', 'LOCATION:Shop']),
     event('closed', [`DTSTART;VALUE=DATE:${dayIn(20)}`, `DTEND;VALUE=DATE:${dayIn(21)}`, 'SUMMARY:Shop closed']),
-    ...(extra ? [extra] : []), 'END:VCALENDAR', ''].join('\r\n');
+    ...(extra ? [extra] : [])];
+  if (asked % 2) events.reverse(); // nor does it keep the events in one order
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events, 'END:VCALENDAR', ''].join('\r\n');
 }
 
 function setup() {
@@ -55,7 +57,7 @@ test('the page, the .ics feed and the jobs say the same as reading Google, witho
   assert.ok((await page(env)).events.length > 10);
 });
 
-test('an unchanged calendar is not worked out again, whatever its time stamps', async () => {
+test('an unchanged calendar is not worked out again, whatever its time stamps and order', async () => {
   const { env, state } = setup();
   await refreshEvents(env);
   await refreshFeed(env);

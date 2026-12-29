@@ -128,8 +128,10 @@ export default {
   async scheduled(event, env, ctx) {
     const minute = new Date(event.scheduledTime).getUTCMinutes();
     if (event.cron === '*/5 * * * *') {
+      // The hourly full pass is at minute 40: Dolibarr's own hourly sync asks
+      // Givebutter on the hour, and together they were turned away (HTTP 429).
       if (env.FUND_DB && givebutterConfigured(env) && givebutterLive(env)) {
-        ctx.waitUntil(runSync(env, { quick: minute >= 5 }).catch((e) => console.error('givebutter sync failed:', e.message)));
+        ctx.waitUntil(runSync(env, { quick: minute !== 40 }).catch((e) => console.error('givebutter sync failed:', e.message)));
       }
       return;
     }
