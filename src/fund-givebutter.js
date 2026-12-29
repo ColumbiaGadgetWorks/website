@@ -2,8 +2,9 @@
 //
 // Funds follow Givebutter: every Givebutter Fund gets a goal row (no goal until
 // /fund goal sets one), and gifts to the donation campaign with no fund count
-// toward "General". Every five minutes the cron trigger reads recent
-// transactions from the Givebutter API and records each successful gift as a
+// toward "General". Dolibarr passes on each gift as Givebutter reports it
+// (handleGiftNotice), and an hourly cron reads the recent transactions from the
+// Givebutter API for refunds and anything missed. Each successful gift is a
 // donation row, keyed by the Givebutter transaction id so a gift is never
 // counted twice. Refunded or failed gifts are taken back out.
 //
@@ -14,8 +15,6 @@
 //   DONATE_URL          givebutter.com/<code> names the General campaign
 //   GIVEBUTTER_SYNC     "on" records gifts. Anything else (the default) is a dry
 //                       run: the cron does nothing and /fund sync only previews.
-
-import { sha1 } from './hash.js';
 
 const API = 'https://api.givebutter.com/v1';
 const COUNTED = new Set(['succeeded', 'completed', 'paid']);
@@ -68,7 +67,7 @@ export class GivebutterError extends Error {
   }
 }
 
-async function gbText(env, path) {
+async function gb(env, path) {
   const res = await fetch(API + path, {
     headers: {
       authorization: `Bearer ${String(env.GIVEBUTTER_API_KEY).trim()}`,
@@ -76,10 +75,8 @@ async function gbText(env, path) {
     },
   });
   if (!res.ok) throw new GivebutterError(res.status);
-  return res.text();
+  return res.json();
 }
-
-const gb = async (env, path) => JSON.parse(await gbText(env, path));
 
 export async function fetchTransaction(env, id) {
   const data = await gb(env, `/transactions/${encodeURIComponent(id)}`);
@@ -87,8 +84,6 @@ export async function fetchTransaction(env, id) {
 }
 
 const when = (t) => Date.parse(t.transacted_at || t.created_at || '') || 0;
-
-const FIRST_PAGE = '/transactions?page=1';
 const rowsOf = (page) => (Array.isArray(page.data) ? page.data : []);
 const oldestFirst = (list) => list.length > 1 && when(list[0]) < when(list[list.length - 1]);
 
@@ -298,21 +293,11 @@ async function ensureFunds(env, db, mappings, apply) {
 
 // ---------- the sync ----------
 
-const setStateQuery = (db, key, value) =>
+const setState = (db, key, value) =>
   db
     .prepare('INSERT INTO gb_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-    .bind(key, value);
-
-const setState = (db, key, value) => setStateQuery(db, key, value).run();
-
-// What Givebutter's first page said last time, or null.
-async function lastPageHash(db) {
-  try {
-    return (await db.prepare("SELECT value FROM gb_state WHERE key = 'last_page'").first())?.value ?? null;
-  } catch {
-    return null; // no such table yet: readSyncState makes it
-  }
-}
+    .bind(key, value)
+    .run();
 
 // What a sync compares Givebutter with, in one trip to the database: every trip
 // costs CPU, and the cron has 10 ms of it on the free plan. gb_state is the last
@@ -347,26 +332,13 @@ async function readSyncState(db) {
 // `full` re-reads up to FULL_PAGES pages instead of just the last few days, for
 // importing gifts made before a mapping existed.
 //
-// `quick` stops as soon as Givebutter's first page (the newest gifts) says what
-// it said last time, which is nearly every run, and reads the fund list only when
-// a gift names a fund not seen before. The hourly run is never quick, so a change
-// further back, or a new fund with no gifts, is picked up within the hour.
-//
 // `id` counts that one gift only, read back from Givebutter by its id: what
 // Dolibarr asks for as soon as Givebutter reports a payment (handleGiftNotice).
-export async function syncGivebutter(env, { apply, full = false, quick = false, id = null } = {}) {
+export async function syncGivebutter(env, { apply, full = false, id = null } = {}) {
   const db = env.FUND_DB;
   const result = { apply, full, created: [], added: [], moved: [], removed: [], review: [], scanned: 0, touched: [] };
 
-  let first, hash;
-  if (id) {
-    first = { data: [await fetchTransaction(env, id)] };
-  } else {
-    const [text, before] = await Promise.all([gbText(env, FIRST_PAGE), quick ? lastPageHash(db) : null]);
-    hash = await sha1(text);
-    if (quick && before === hash) return { ...result, unchanged: true };
-    first = JSON.parse(text);
-  }
+  const first = id ? { data: [await fetchTransaction(env, id)] } : await gb(env, '/transactions?page=1');
 
   const { mappings, counted, reviewed, lastSync } = await readSyncState(db);
   const known = new Set(mappings.map((m) => m.fund));
@@ -374,7 +346,7 @@ export async function syncGivebutter(env, { apply, full = false, quick = false, 
     const { funds } = readTransaction(t);
     return funds.length && !funds.some((f) => known.has(f));
   });
-  if ((!quick && !id) || newFund || !mappings.length) {
+  if (!id || newFund || !mappings.length) {
     result.created = await ensureFunds(env, db, mappings, apply);
     result.fundsNote = ensureFunds.note;
   }
@@ -447,12 +419,7 @@ export async function syncGivebutter(env, { apply, full = false, quick = false, 
     if (cutoff && page.length && oldest < cutoff) break;
   }
 
-  if (apply && !id) {
-    // Listed oldest first over several pages, the first page is not where a new
-    // gift shows up, so its hash must not stand for "nothing new".
-    const usable = !oldestFirst(rowsOf(first)) || !(Number(first.meta?.last_page) > 1);
-    await db.batch([setStateQuery(db, 'last_sync', started), setStateQuery(db, 'last_page', usable ? hash : '')]);
-  }
+  if (apply && !id) await setState(db, 'last_sync', started);
   result.touched = [...touched.values()];
   return result;
 }

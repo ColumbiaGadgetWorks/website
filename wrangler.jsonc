@@ -57,10 +57,10 @@
     //   FUND_DISCORD_MIN     smallest gift thanked on Discord, default 20
   },
   // Hourly: copy upcoming calendar events to the Discord server (src/discord-events.js).
-  // Every five minutes: count new Givebutter gifts toward /fund goals (src/fund-givebutter.js).
-  // Every five minutes, two minutes later: the training sync with Dolibarr (src/training.js).
+  // Hourly at :40: Givebutter refunds, and gifts Dolibarr did not pass on (src/fund-givebutter.js).
+  // Every five minutes from :02: the training sync with Dolibarr (src/training.js).
   // Separate crons on purpose: the free plan allows each run 10 ms of CPU.
   // src/index.js tells them apart by the expression, so change both together.
-  "triggers": { "crons": ["17 * * * *", "*/5 * * * *", "2-59/5 * * * *"] },
+  "triggers": { "crons": ["17 * * * *", "40 * * * *", "2-59/5 * * * *"] },
   "observability": { "enabled": true }
 }

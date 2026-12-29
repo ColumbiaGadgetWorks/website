@@ -120,22 +120,22 @@ export default {
     return env.ASSETS.fetch(request);
   },
 
-  // Cron triggers (wrangler.jsonc): every five minutes, count new Givebutter
-  // gifts toward the shop fund; two minutes after each of those, keep the
-  // training catalog in step with Dolibarr or, in the runs where that has nothing
-  // due, the saved calendar in step with Google; hourly, copy upcoming calendar
-  // events to Discord. One job per run: each run has its own 10 ms of CPU.
+  // Cron triggers (wrangler.jsonc): hourly, look for Givebutter refunds and gifts
+  // Dolibarr did not pass on; every five minutes, keep the training catalog in
+  // step with Dolibarr or, in the runs where that has nothing due, the saved
+  // calendar in step with Google; hourly, copy upcoming calendar events to
+  // Discord. One job per run: each run has its own 10 ms of CPU.
   async scheduled(event, env, ctx) {
-    const minute = new Date(event.scheduledTime).getUTCMinutes();
-    if (event.cron === '*/5 * * * *') {
-      // The hourly full pass is at minute 40: Dolibarr's own hourly sync asks
-      // Givebutter on the hour, and together they were turned away (HTTP 429).
+    if (event.cron === '40 * * * *') {
+      // Not on the hour: Dolibarr's own hourly sync asks Givebutter then, and
+      // together they were turned away (HTTP 429).
       if (env.FUND_DB && givebutterConfigured(env) && givebutterLive(env)) {
-        ctx.waitUntil(runSync(env, { quick: minute !== 40 }).catch((e) => console.error('givebutter sync failed:', e.message)));
+        ctx.waitUntil(runSync(env).catch((e) => console.error('givebutter sync failed:', e.message)));
       }
       return;
     }
     if (event.cron === '2-59/5 * * * *') {
+      const minute = new Date(event.scheduledTime).getUTCMinutes();
       ctx.waitUntil(runTrainingSync(env, new Date(event.scheduledTime)).then(
         (r) => console.log('training sync:', r),
         (e) => console.error('training sync failed:', e.message),
