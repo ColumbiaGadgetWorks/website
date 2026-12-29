@@ -1,0 +1,122 @@
+// The kiosk's feed and the Givebutter sync against a real SQLite database (what
+// D1 is), with the live schema. Both must reach the database in one trip: the
+// Worker is on the free plan, 10 ms of CPU per run, and every trip costs CPU.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { fromD1, publicDonor, recentDonations, totals } from './fund.js';
+import { saveAnnouncement, syncGivebutter } from './fund-givebutter.js';
+
+const SCHEMA = readFileSync(new URL('../db/fund-schema.sql', import.meta.url), 'utf8');
+
+// The parts of D1 the Worker uses, counting trips.
+function d1(schema = SCHEMA) {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(schema);
+  const db = { trips: 0, sqlite };
+  const statement = (sql, args = []) => {
+    const all = () => ({ results: sqlite.prepare(sql).all(...args).map((r) => ({ ...r })) });
+    const trip = (f) => async () => { db.trips++; return f(); };
+    return { bind: (...a) => statement(sql, a), now: all, all: trip(all), first: trip(() => all().results[0] ?? null), run: trip(all) };
+  };
+  db.prepare = (sql) => statement(sql);
+  db.batch = async (list) => { db.trips++; return list.map((s) => s.now()); };
+  return db;
+}
+
+function fill(db) {
+  const fund = db.sqlite.prepare('INSERT INTO campaign (guild_id, name, goal, link) VALUES (?, ?, ?, ?)');
+  fund.run('g', 'Lathe', 500, null);
+  fund.run('g', 'General', 0, 'https://example.org/general');
+  fund.run('g', 'Empty', 100, null);
+  const gift = db.sqlite.prepare('INSERT INTO donation (guild_id, name, amount, donor, ts) VALUES (?, ?, ?, ?, ?)');
+  const year = new Date().getUTCFullYear();
+  const donors = ['Jane Public', null, 'Anonymous', 'Sam Lee', '', 'Jane Public'];
+  for (let i = 0; i < 80; i++) gift.run('g', i % 3 ? 'Lathe' : 'General', (i % 7) * 5 + 1, i > 40 ? `Donor${i} X` : donors[i % 6], `${i % 10 ? year : year - 2}-06-01T12:00:00`);
+}
+
+const env = (db, more = {}) => ({ FUND_DB: db, DONATE_URL: 'https://givebutter.com/v7RxV6', ...more });
+
+// The queries this feed was built from before, one fund at a time.
+async function topBefore(db, name) {
+  const { results } = await db.prepare(
+    "SELECT donor, SUM(amount) AS amount, COUNT(*) AS gifts, MAX(id) AS last FROM donation WHERE guild_id = ? AND name = ? " +
+      "GROUP BY CASE WHEN donor IS NULL OR donor = '' OR donor = 'Anonymous' THEN '#' || id ELSE donor END ORDER BY amount DESC, last DESC LIMIT 25",
+  ).bind('g', name).all();
+  return results;
+}
+
+test('the feed is one trip, and says the same as asking fund by fund', async () => {
+  const db = d1();
+  fill(db);
+  const feed = await fromD1(env(db));
+  assert.equal(db.trips, 1);
+  assert.deepEqual(feed.campaigns.map((c) => c.name), ['Empty', 'General', 'Lathe']);
+  for (const c of feed.campaigns) {
+    const t = await totals(db, 'g', c.name);
+    assert.deepEqual({ raised: c.raised, count: c.count }, t, c.name);
+    assert.deepEqual(c.recent, (await recentDonations(db, 'g', c.name, 6)).map((d) => ({ donor: publicDonor(d.donor), amount: d.amount })), c.name);
+    assert.deepEqual(c.top, (await topBefore(db, c.name)).map((d) => ({ donor: publicDonor(d.donor), amount: d.amount, gifts: d.gifts })), c.name);
+  }
+  const lathe = feed.campaigns[2];
+  assert.equal(lathe.top.length, 25);
+  assert.equal(lathe.recent.length, 6);
+  assert.equal(lathe.pct, lathe.raised / 500);
+  assert.equal(lathe.link, 'https://givebutter.com/v7RxV6');
+  assert.equal(feed.campaigns[1].link, 'https://example.org/general');
+  const y = db.sqlite.prepare('SELECT SUM(amount) AS raised, COUNT(*) AS count FROM donation WHERE ts >= ?').get(`${feed.year}-01-01T06:00:00`);
+  assert.deepEqual([feed.year_raised, feed.year_count], [y.raised, y.count]);
+  assert.equal(feed.announcement, null);
+});
+
+test('more funds do not mean more trips', async () => {
+  const db = d1();
+  for (let i = 0; i < 40; i++) db.sqlite.prepare('INSERT INTO campaign (guild_id, name, goal) VALUES (?, ?, 0)').run('g', `Fund ${i}`);
+  assert.equal((await fromD1(env(db))).campaigns.length, 40);
+  assert.equal(db.trips, 1);
+});
+
+test('SHOW_DONORS=false leaves every name out', async () => {
+  const db = d1();
+  fill(db);
+  const feed = await fromD1(env(db, { SHOW_DONORS: 'false' }));
+  assert.ok(feed.campaigns.every((c) => !c.recent.length && !c.top.length));
+  assert.ok(feed.campaigns[2].raised > 0);
+});
+
+test('a fresh thank-you is in the feed', async () => {
+  const db = d1();
+  fill(db);
+  await saveAnnouncement(db, { id: 'x', donor: 'Jane Q. Public', amount: 25, name: 'Lathe' });
+  const { announcement } = await fromD1(env(db));
+  assert.equal(announcement.who, 'Jane');
+  assert.equal(announcement.campaign, 'Lathe');
+  assert.ok(announcement.seconds_left > 290);
+});
+
+test('a database from before the Givebutter tables is upgraded and answered', async () => {
+  const db = d1(`CREATE TABLE campaign (guild_id TEXT NOT NULL, name TEXT NOT NULL, goal REAL NOT NULL, currency TEXT NOT NULL DEFAULT '$', channel_id TEXT, message_id TEXT, link TEXT, PRIMARY KEY (guild_id, name));
+    CREATE TABLE donation (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, name TEXT NOT NULL, amount REAL NOT NULL, donor TEXT, ts TEXT NOT NULL);`);
+  fill(db);
+  assert.equal((await fromD1(env(db))).campaigns.length, 3);
+});
+
+test('a sync with nothing new is two trips: one read, one to note the time', async () => {
+  const db = d1();
+  db.sqlite.exec("INSERT INTO campaign (guild_id, name, goal, gb_campaign) VALUES ('g', 'General', 0, 'v7RxV6')");
+  const tx = { id: 'T1', status: 'succeeded', amount: 25, campaign_code: 'v7RxV6', transacted_at: new Date().toISOString(), giving_space: { name: 'Sam Lee' } };
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => Response.json({ data: String(url).includes('/funds') ? [] : [tx], meta: { last_page: 1 } });
+  try {
+    const e = env(db, { GIVEBUTTER_API_KEY: 'k', DISCORD_GUILD_ID: 'g' });
+    assert.equal((await syncGivebutter(e, { apply: true })).added.length, 1);
+    db.trips = 0;
+    const again = await syncGivebutter(e, { apply: true });
+    assert.deepEqual([again.scanned, again.added.length, again.moved.length], [1, 0, 0]);
+    assert.equal(db.trips, 2);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM donation').get().n, 1);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
