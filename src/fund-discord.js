@@ -17,6 +17,7 @@
 
 import { botMessagesOff } from './bot-messages.js';
 import { getCampaign, totals, recentDonations } from './fund.js';
+import { timingSafeEqual } from './join.js';
 import { isApprovalInteraction, handleApprovalInteraction } from './approvals.js';
 import {
   ensureGivebutterSchema,
@@ -336,11 +337,11 @@ function givebutterProblem(err) {
 
 // One sync, from the cron or /fund sync. Refreshes affected boards and posts
 // what changed to FUND_LOG_CHANNEL_ID. Returns the summary as text.
-export async function runSync(env, { full = false, fromCommand = false, quick = false } = {}) {
+export async function runSync(env, { full = false, fromCommand = false, quick = false, id = null } = {}) {
   const apply = givebutterLive(env);
   let r;
   try {
-    r = await syncGivebutter(env, { apply, full, quick });
+    r = await syncGivebutter(env, { apply, full, quick, id });
   } catch (err) {
     const text = givebutterProblem(err);
     console.error('givebutter sync:', text);
@@ -370,6 +371,22 @@ export async function runSync(env, { full = false, fromCommand = false, quick = 
       `${r.moved.length} moved, ${r.removed.length} removed, ${r.review.length} to review`,
   );
   return { text, result: r };
+}
+
+// POST /api/fund/gift {"id": "..."}: Dolibarr passing on that Givebutter reported
+// a payment, so the gift counts and is thanked at once. Only the id is taken
+// from it; the gift itself is read back from Givebutter. Answers right away, so
+// Givebutter is not kept waiting on Dolibarr. A lost notice costs time, not the
+// gift: the cron finds it.
+export async function handleGiftNotice(request, env, ctx) {
+  const reply = (status, body) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+  const given = request.headers.get('X-Onboarding-Key') || '';
+  if (!env.DOLIBARR_API_KEY || !timingSafeEqual(given, env.DOLIBARR_API_KEY)) return reply(401, { ok: false, error: 'unauthorized' });
+  const id = String((await request.json().catch(() => null))?.id ?? '');
+  if (!/^[\w-]{1,64}$/.test(id)) return reply(400, { ok: false, error: 'invalid' });
+  if (!env.FUND_DB || !givebutterConfigured(env) || !givebutterLive(env)) return reply(503, { ok: false, error: 'sync is off' });
+  ctx.waitUntil(runSync(env, { id }).catch((e) => console.error('gift notice failed:', e.message)));
+  return reply(202, { ok: true });
 }
 
 // Big new gifts: the kiosk banner (newest one, via /api/fund/campaigns) and a
