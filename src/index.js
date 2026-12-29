@@ -4,7 +4,7 @@ import { handleContact } from './contact.js';
 import { handleSubscribe, handleExport } from './subscribe.js';
 import { handleCalendar, handleCalendarFeed, refreshEvents, refreshFeed } from './calendar.js';
 import { handleFund } from './fund.js';
-import { handleDiscord, discordPublicKey, runSync } from './fund-discord.js';
+import { handleDiscord, discordPublicKey, handleGiftNotice, runSync } from './fund-discord.js';
 import { handleNotify } from './approvals.js';
 import { botMessagesOff } from './bot-messages.js';
 import { givebutterConfigured, givebutterLive } from './fund-givebutter.js';
@@ -40,6 +40,10 @@ export default {
     if (pathname === '/api/fund/campaigns') {
       if (request.method !== 'GET') return new Response('GET only', { status: 405 });
       return handleFund(request, env, ctx);
+    }
+    if (pathname === '/api/fund/gift') {
+      if (request.method !== 'POST') return new Response('POST only', { status: 405 });
+      return handleGiftNotice(request, env, ctx);
     }
     if (pathname === '/api/discord/notify') {
       if (request.method !== 'POST') return new Response('POST only', { status: 405 });

@@ -2,6 +2,9 @@
 
 Source for <https://columbiagadgetworks.org>. Built with [Hugo](https://gohugo.io) (no external theme; layouts live in `layouts/`), deployed as a Cloudflare Worker with static assets.
 
+**What runs where, when, and what happens when something is down:**
+[`docs/what-runs-where.md`](docs/what-runs-where.md).
+
 ## Editing content
 
 Everything a volunteer normally touches is a Markdown or YAML file:
@@ -104,7 +107,9 @@ how this replaced the old fundbot bot.
 
 ### Givebutter is the source of truth
 
-`src/fund-givebutter.js` runs every five minutes (second cron in
+When someone gives, Givebutter tells Dolibarr, and Dolibarr passes the gift's id to
+`/api/fund/gift`, which reads that gift back from Givebutter and counts it. For anything missed,
+`src/fund-givebutter.js` also runs every five minutes (second cron in
 `wrangler.jsonc`). It stops at once when Givebutter's newest page of gifts is the same as last
 time; when it is not, and once an hour regardless, it:
 

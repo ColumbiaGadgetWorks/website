@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fromD1, publicDonor, recentDonations, totals } from './fund.js';
 import { saveAnnouncement, syncGivebutter } from './fund-givebutter.js';
+import worker from './index.js';
 
 const SCHEMA = readFileSync(new URL('../db/fund-schema.sql', import.meta.url), 'utf8');
 
@@ -175,6 +176,52 @@ test('gifts listed oldest first over several pages are never taken for unchanged
     await syncGivebutter(e, { apply: true, quick: true });
     pages[2].push(gift('D', 0));
     assert.deepEqual((await syncGivebutter(e, { apply: true, quick: true })).added.map((t) => t.id), ['D']);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test('a gift notice from Dolibarr counts that gift once and announces it, without reading the list', async () => {
+  const db = d1();
+  db.sqlite.exec("INSERT INTO campaign (guild_id, name, goal, gb_campaign) VALUES ('g', 'General', 0, 'v7RxV6')");
+  const gifts = {
+    T1: { id: 'T1', status: 'succeeded', amount: 75, campaign_code: 'v7RxV6', transacted_at: new Date().toISOString(), giving_space: { name: 'Sam Lee' } },
+    DUES: { id: 'DUES', status: 'succeeded', amount: 40, campaign_code: 'OTHER', transacted_at: new Date().toISOString() },
+  };
+  let asked = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const path = new URL(url).pathname;
+    asked.push(path);
+    const tx = gifts[path.split('/').pop()];
+    return tx ? Response.json({ data: tx }) : new Response('{}', { status: 404 });
+  };
+  try {
+    const e = env(db, { GIVEBUTTER_API_KEY: 'k', GIVEBUTTER_SYNC: 'on', DISCORD_GUILD_ID: 'g', DOLIBARR_API_KEY: 'secret' });
+    const notice = async (body, key = 'secret', more = {}) => {
+      const jobs = [];
+      asked = [];
+      const r = await worker.fetch(new Request('https://columbiagadgetworks.org/api/fund/gift', { method: 'POST', headers: { 'X-Onboarding-Key': key }, body: JSON.stringify(body) }), { ...e, ...more }, { waitUntil: (p) => jobs.push(p) });
+      await Promise.all(jobs);
+      return r.status;
+    };
+    const count = () => db.sqlite.prepare('SELECT COUNT(*) AS n FROM donation').get().n;
+
+    assert.equal(await notice({ id: 'T1' }), 202);
+    assert.deepEqual(asked, ['/v1/transactions/T1']);
+    assert.equal((await fromD1(e)).announcement.who, 'Sam');
+    await notice({ id: 'T1' });
+    await notice({ id: 'DUES' });
+    await notice({ id: 'MADE-UP' });
+    assert.equal(count(), 1, 'counted once; dues and unknown ids are not gifts');
+    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM gb_state WHERE key IN ('last_sync', 'last_page')").get().n, 0, 'the cron still reads everything since its own last run');
+
+    assert.equal(await notice({ id: 'T1' }, 'wrong'), 401);
+    assert.equal(await notice({ id: '../funds' }), 400);
+    assert.equal(await notice({}), 400);
+    assert.equal(await notice({ id: 'T1' }, 'secret', { GIVEBUTTER_SYNC: '' }), 503);
+    assert.equal(await notice({ id: 'T1' }, '', { DOLIBARR_API_KEY: '' }), 401);
+    assert.deepEqual(asked, []);
   } finally {
     globalThis.fetch = real;
   }

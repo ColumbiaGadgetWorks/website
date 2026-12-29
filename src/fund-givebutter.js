@@ -351,14 +351,22 @@ async function readSyncState(db) {
 // it said last time, which is nearly every run, and reads the fund list only when
 // a gift names a fund not seen before. The hourly run is never quick, so a change
 // further back, or a new fund with no gifts, is picked up within the hour.
-export async function syncGivebutter(env, { apply, full = false, quick = false } = {}) {
+//
+// `id` counts that one gift only, read back from Givebutter by its id: what
+// Dolibarr asks for as soon as Givebutter reports a payment (handleGiftNotice).
+export async function syncGivebutter(env, { apply, full = false, quick = false, id = null } = {}) {
   const db = env.FUND_DB;
   const result = { apply, full, created: [], added: [], moved: [], removed: [], review: [], scanned: 0, touched: [] };
 
-  const [text, before] = await Promise.all([gbText(env, FIRST_PAGE), quick ? lastPageHash(db) : null]);
-  const hash = await sha1(text);
-  if (quick && before === hash) return { ...result, unchanged: true };
-  const first = JSON.parse(text);
+  let first, hash;
+  if (id) {
+    first = { data: [await fetchTransaction(env, id)] };
+  } else {
+    const [text, before] = await Promise.all([gbText(env, FIRST_PAGE), quick ? lastPageHash(db) : null]);
+    hash = await sha1(text);
+    if (quick && before === hash) return { ...result, unchanged: true };
+    first = JSON.parse(text);
+  }
 
   const { mappings, counted, reviewed, lastSync } = await readSyncState(db);
   const known = new Set(mappings.map((m) => m.fund));
@@ -366,7 +374,7 @@ export async function syncGivebutter(env, { apply, full = false, quick = false }
     const { funds } = readTransaction(t);
     return funds.length && !funds.some((f) => known.has(f));
   });
-  if (!quick || newFund || !mappings.length) {
+  if ((!quick && !id) || newFund || !mappings.length) {
     result.created = await ensureFunds(env, db, mappings, apply);
     result.fundsNote = ensureFunds.note;
   }
@@ -439,7 +447,7 @@ export async function syncGivebutter(env, { apply, full = false, quick = false }
     if (cutoff && page.length && oldest < cutoff) break;
   }
 
-  if (apply) {
+  if (apply && !id) {
     // Listed oldest first over several pages, the first page is not where a new
     // gift shows up, so its hash must not stand for "nothing new".
     const usable = !oldestFirst(rowsOf(first)) || !(Number(first.meta?.last_page) > 1);
