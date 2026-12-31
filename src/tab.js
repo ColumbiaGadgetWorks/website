@@ -27,12 +27,12 @@ import { dolibarr, joinConfigured } from './join.js';
 
 const COOKIE = 'cgw_tab';
 const COOKIE_DAYS = 400; // the longest a browser keeps a cookie
-const TOKEN_RE = /^[0-9a-f]{64}$/;
-const TICKET_RE = /^[0-9a-f]{48}$/;
+export const TOKEN_RE = /^[0-9a-f]{64}$/;
+export const TICKET_RE = /^[0-9a-f]{48}$/;
 const SLUG_RE = /^[a-z0-9_-]{1,64}$/i;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const CODES_PER_HOUR = 10; // per IP
-const CHECKS_PER_HOUR = 30; // per IP
+export const CODES_PER_HOUR = 10; // per IP
+export const CHECKS_PER_HOUR = 30; // per IP
 const MAX_QTY = 6;
 const TZ = 'America/Chicago';
 
@@ -57,7 +57,7 @@ const when = (iso) => {
   }
 };
 
-function readCookie(request) {
+export function readCookie(request) {
   const all = request.headers.get('cookie') || '';
   for (const part of all.split(';')) {
     const [k, ...v] = part.trim().split('=');
@@ -68,7 +68,7 @@ function readCookie(request) {
   }
   return '';
 }
-const setCookie = (token) => `${COOKIE}=${token}; Max-Age=${COOKIE_DAYS * 86400}; Path=/; Secure; HttpOnly; SameSite=Lax`;
+export const setCookie = (token) => `${COOKIE}=${token}; Max-Age=${COOKIE_DAYS * 86400}; Path=/; Secure; HttpOnly; SameSite=Lax`;
 const clearCookie = () => `${COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax`;
 
 // What the browser is, so the member can tell their phones apart on /balance.
@@ -110,7 +110,7 @@ async function form(request) {
   }
 }
 
-async function limited(env, key, max) {
+export async function limited(env, key, max) {
   if (!env.SUBSCRIBERS) return false;
   const n = parseInt((await env.SUBSCRIBERS.get(key)) || '0', 10);
   if (n >= max) return true;
