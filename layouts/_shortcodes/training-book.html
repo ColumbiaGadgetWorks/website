@@ -64,6 +64,14 @@
     <p>Before booking, we need <span id="tb-needs"></span> on file. We emailed <strong id="tb-mailed-to"></strong> a link to sign it on your phone or computer; it brings you back here. If nothing arrives in a few minutes, check spam or <a href="/contact/">contact us</a>.</p>
   </div>
 
+  <form class="contact-form tb-panel" id="tb-code" hidden>
+    <h2>Confirm it's your tab</h2>
+    <p>We emailed a six-digit code to <strong id="tb-code-to"></strong>. Type it here to pay from your member tab. This device is remembered, so you only do this once on it.</p>
+    <div class="field"><label for="tb-code-in">Code</label><input id="tb-code-in" type="text" required inputmode="numeric" autocomplete="one-time-code" maxlength="12"></div>
+    <button class="btn btn-primary" type="submit">Confirm and book</button>
+    <p class="muted small">Nothing arriving? Check spam, or <button class="btn btn-outline" type="button" id="tb-code-again">Send a new code</button> <button class="btn btn-outline" type="button" id="tb-code-back">Pay another way</button></p>
+  </form>
+
   <div class="tb-panel" id="tb-sign" hidden>
     <h2>Sign before booking</h2>
     <p>Read and sign below. Under 18? A parent or guardian signs the waiver for you.</p>
@@ -142,6 +150,8 @@
     already: 'You already have a request or booking for this tool. Check your email for its links.',
     trained: 'You are already trained on this tool.',
     age: 'This tool needs an older trainee. Ask us if you think that is wrong.',
+    code: 'That code did not work. Codes last 15 minutes and allow 5 tries; you can ask for a new one.',
+    device: 'This device could not be set up for your member tab. Try again, or pick another way to pay.',
     tab_member: 'Only members can pay from a member tab. Pick Venmo or Givebutter.',
     paperwork: 'Something still needs signing. Type your email again.',
     paused: 'Online training booking is paused while we test a new version. Nothing was charged. To arrange a training, use the contact page.',
@@ -346,6 +356,8 @@
       if (j.error === 'unavailable') return show('tb-down');
       if (j.error === 'paperwork') { state.needs = j.needs || []; return next(); }
       if (j.error === 'session') return show('tb-email');
+      if (j.error === 'device' && !state.confirmed) { return askCode(); }
+      state.confirmed = false;
       if (j.error === 'tab_short') { return tabShort(j); }
       if (!j.ok) { error(j.error); if (j.error === 'full') toolChanged(); return; }
       if (j.paid) return requested(j);
@@ -353,6 +365,37 @@
       pay(j);
     });
   });
+  // Paying from the tab on a device that is not set up for it: a code by email,
+  // once, then the booking goes on by itself.
+  function askCode() {
+    call('tabcode', { session: state.session }).then(function (j) {
+      if (j.error === 'unavailable') return show('tb-down');
+      if (j.error === 'session') { error('session'); return show('tb-email'); }
+      if (!j.ok) return error(j.error);
+      state.ticket = j.ticket;
+      $('tb-code-to').textContent = state.email;
+      $('tb-code-in').value = '';
+      show('tb-code');
+      $('tb-code-in').focus();
+    });
+  }
+  $('tb-code').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    clearError();
+    var btn = this.querySelector('button[type=submit]');
+    btn.disabled = true;
+    call('tabverify', { session: state.session, ticket: state.ticket, code: $('tb-code-in').value }).then(function (j) {
+      btn.disabled = false;
+      if (j.error === 'unavailable') return show('tb-down');
+      if (j.error === 'session') { error('session'); return show('tb-email'); }
+      if (!j.ok) return error(j.error);
+      state.confirmed = true;
+      show('tb-pick');
+      $('tb-pick').requestSubmit();
+    });
+  });
+  $('tb-code-again').addEventListener('click', function () { clearError(); askCode(); });
+  $('tb-code-back').addEventListener('click', function () { clearError(); show('tb-pick'); });
   // The tab does not cover the fee: top it up, or pay another way.
   function tabShort(j) {
     var e = $('tb-error');

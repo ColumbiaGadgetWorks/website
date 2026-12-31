@@ -19,7 +19,11 @@
 //   POST /api/training/new            {session, firstname, lastname, discord, notify_*}
 //   POST /api/training/signlink       {session}  emails the signing link
 //   POST /api/training/book           {session, tool, start, pay} -> ref, key, amount: a request for
-//                                     a training night, paid by pay = tab, venmo or givebutter
+//                                     a training night, paid by pay = tab, venmo or givebutter. The
+//                                     tab needs a browser its member set up; without one: 'device'
+//   POST /api/training/tabcode        {session}  emails the member a code to set this browser up
+//   POST /api/training/tabverify      {session, ticket, code}  checks it and remembers the browser in
+//                                     a cookie, as the tab's own pages do (src/tab.js)
 //   POST /api/training/status         {ref, key}  has the payment arrived
 //   POST /api/training/trainer        {email, cf-turnstile-response}  "I'm a trainer: train someone
 //                                     now": Dolibarr emails a trainer their link (same answer for anyone)
@@ -40,6 +44,7 @@
 import { verifyTurnstile } from './turnstile.js';
 import { dolibarr, joinConfigured, USER_AGENT } from './join.js';
 import { localDay, occurrences } from './calendar.js';
+import { CHECKS_PER_HOUR, CODES_PER_HOUR, TICKET_RE, TOKEN_RE, deviceLabel, limited, readCookie, setCookie } from './tab.js';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const SESSION_SECONDS = 2 * 3600;
@@ -150,7 +155,7 @@ export async function handleTraining(request, env, ctx, pathname) {
     if (!r.data?.ok) return json(r.data, r.status);
     return json({ ok: true, kind: r.data.kind, needs: r.data.needs || [], session: await makeSession(env, email) });
   }
-  if (route === 'new' || route === 'signlink' || route === 'book') {
+  if (['new', 'signlink', 'book', 'tabcode', 'tabverify'].includes(route)) {
     const email = await readSession(env, data.session);
     if (!email) return fail('session', 401);
     if (route === 'new') {
@@ -164,8 +169,34 @@ export async function handleTraining(request, env, ctx, pathname) {
       if (await isRateLimited(env, ip, 'rls', 10)) return fail('slow', 429);
       return relay(await dolibarr(env, 'signlink', { email }));
     }
+    // The cookie that pays from a tab must not work for a page on another site.
+    const origin = request.headers.get('origin');
+    const foreign = Boolean(origin) && origin !== new URL(request.url).origin;
+    if (route === 'tabcode') {
+      if (foreign) return fail('invalid', 403);
+      if (await limited(env, `rltc:${ip}`, CODES_PER_HOUR)) return fail('slow', 429);
+      const r = await dolibarr(env, 'tabcode', { email, ip });
+      if (isDown(r) || !TICKET_RE.test(r.data?.ticket || '')) return fail('unavailable', 503);
+      return json({ ok: true, ticket: r.data.ticket });
+    }
+    if (route === 'tabverify') {
+      if (foreign) return fail('invalid', 403);
+      const ticket = str(data.ticket, 48);
+      if (!TICKET_RE.test(ticket)) return fail('code', 400);
+      if (await limited(env, `rltv:${ip}`, CHECKS_PER_HOUR)) return fail('slow', 429);
+      const r = await dolibarr(env, 'tabverify', { ticket, code: str(data.code, 12), label: `${deviceLabel(request.headers.get('user-agent'))} (training)` });
+      if (isDown(r)) return fail('unavailable', 503);
+      if (!r.data?.ok || !TOKEN_RE.test(r.data.token || '')) return fail('code', 400);
+      const res = json({ ok: true });
+      res.headers.append('set-cookie', setCookie(r.data.token));
+      return res;
+    }
     const pay = ['tab', 'venmo', 'givebutter'].includes(data.pay) ? data.pay : 'givebutter';
-    return relay(await dolibarr(env, 'book', { email, ip, tool: str(data.tool, 64), slot: 0, start: str(data.start, 40), pay }));
+    if (pay === 'tab' && foreign) return fail('invalid', 403);
+    return relay(await dolibarr(env, 'book', {
+      email, ip, tool: str(data.tool, 64), slot: 0, start: str(data.start, 40), pay,
+      ...(pay === 'tab' ? { tab_token: readCookie(request) } : {}),
+    }));
   }
   if (route === 'status') return relay(await dolibarr(env, 'bookingstatus', { ref: str(data.ref, 20), key: str(data.key, 64) }));
   if (route === 'trainer') {
