@@ -1,6 +1,6 @@
 {
   "version": 8,
-  "generated": "2026-12-31T08:17:01Z",
+  "generated": "2027-01-01T08:17:01Z",
   "timezone": "America/Chicago",
   "zones": [
     "Crafting",
@@ -175,10 +175,5 @@
       "slots": []
     }
   ],
-  "closed": [
-    {
-      "day": "2026-12-31",
-      "reason": "Cancelled: Open Hack Night (New Year's Eve)"
-    }
-  ]
+  "closed": []
 }
